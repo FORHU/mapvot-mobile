@@ -79,15 +79,25 @@ List<List<double>> _greatCircle((double, double) p1, (double, double) p2, [int s
       [p2.$1, p2.$2],
     ];
   }
-  return [
-    for (var i = 0; i <= steps; i++)
-      () {
-        final t = i / steps;
-        final aa = math.sin((1 - t) * d) / math.sin(d), bb = math.sin(t * d) / math.sin(d);
-        final x = aa * a[0] + bb * b[0], y = aa * a[1] + bb * b[1], z = aa * a[2] + bb * b[2];
-        return [math.atan2(y, x) / r, math.atan2(z, math.sqrt(x * x + y * y)) / r];
-      }(),
-  ];
+  final pts = <List<double>>[];
+  for (var i = 0; i <= steps; i++) {
+    final t = i / steps;
+    final aa = math.sin((1 - t) * d) / math.sin(d), bb = math.sin(t * d) / math.sin(d);
+    final x = aa * a[0] + bb * b[0], y = aa * a[1] + bb * b[1], z = aa * a[2] + bb * b[2];
+    var lng = math.atan2(y, x) / r;
+    // Keep each step within 180° of the last so the line doesn't wrap the whole globe at the antimeridian.
+    if (pts.isNotEmpty) {
+      final prev = pts.last[0];
+      while (lng - prev > 180) {
+        lng -= 360;
+      }
+      while (lng - prev < -180) {
+        lng += 360;
+      }
+    }
+    pts.add([lng, math.atan2(z, math.sqrt(x * x + y * y)) / r]);
+  }
+  return pts;
 }
 
 class GlobeView extends StatefulWidget {
@@ -144,15 +154,15 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
     final map = _map;
     if (map == null) return;
     _interacted = true;
+    _flyTo = (Point(coordinates: Position(lng, lat)), _zoomFor(kind.name, _size), DateTime.now());
     map.flyTo(
-      CameraOptions(
-        center: Point(coordinates: Position(lng, lat)),
-        zoom: _zoomFor(kind.name, _size),
-        padding: _padding(_app.globeMode, _size.height, _app.freeTop),
-      ),
+      CameraOptions(center: _flyTo!.$1, zoom: _flyTo!.$2, padding: _padding(_app.globeMode, _size.height, _app.freeTop)),
       MapAnimationOptions(duration: 1600),
     );
   }
+
+  /// Target of the last fly, so a re-frame right after it keeps going there instead of cancelling it.
+  (Point, double, DateTime)? _flyTo;
 
   Future<void> _onCreated(MapboxMap map) async {
     _map = map;
@@ -405,7 +415,13 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
         _interacted = false;
         map.easeTo(CameraOptions(padding: padding, zoom: _zoomFor('welcome', _size)), MapAnimationOptions(duration: 800));
       } else if (mode == GlobeMode.globe || mode == GlobeMode.replay) {
-        if (!wasWelcome) map.easeTo(CameraOptions(padding: padding), MapAnimationOptions(duration: 700));
+        final f = _flyTo;
+        if (f != null && DateTime.now().difference(f.$3).inMilliseconds < 1600) {
+          // A fly is under way (e.g. leaving the welcome screen): keep its target, update the padding.
+          map.flyTo(CameraOptions(center: f.$1, zoom: f.$2, padding: padding), MapAnimationOptions(duration: 1200));
+        } else if (!wasWelcome) {
+          map.easeTo(CameraOptions(padding: padding), MapAnimationOptions(duration: 700));
+        }
       }
       _schedulePops();
     }
@@ -540,8 +556,12 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
                 if (app.byId[e.key] case final s?)
                   Positioned(
                     left: e.value.dx - 16,
-                    top: e.value.dy - 14 - _popH,
-                    child: _PinCard(s: s, selected: s.id == (mode == GlobeMode.replay ? app.replayStory : app.story?.id)),
+                    top: e.value.dy,
+                    // Lifted by its own height, so the stem ends on the dot whatever the text size.
+                    child: FractionalTranslation(
+                      translation: const Offset(0, -1),
+                      child: _PinCard(s: s, selected: s.id == (mode == GlobeMode.replay ? app.replayStory : app.story?.id)),
+                    ),
                   ),
           ],
         );
@@ -562,71 +582,67 @@ class _PinCard extends StatelessWidget {
     final app = AppScope.of(context);
     return SizedBox(
       width: _popW,
-      height: _popH + 14,
-      child: Stack(
-        clipBehavior: Clip.none,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Positioned(
-            left: 15,
-            top: _popH,
+          GestureDetector(
+            onTap: () => app.onPin(s.id),
+            child: Semantics(
+              button: true,
+              label: '${s.city}: ${s.title}',
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+                decoration: BoxDecoration(
+                  color: p.dark ? const Color(0xE60A1A28) : const Color(0xEBFFFFFF),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: selected ? c : p.glassLine),
+                  boxShadow: p.shadow,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${s.cc} · ${s.city}'.toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: mono(9.5, c: p.muted, ls: 0.06),
+                          ),
+                        ),
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          fmtS(s.sent),
+                          style: mono(9.5, w: FontWeight.w700, c: p.fg, ls: 0),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      s.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: body(12.5, w: FontWeight.w700, h: 1.25),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 15),
             child: Container(
               width: 1.5,
               height: 14,
               decoration: BoxDecoration(
                 gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c, c.withValues(alpha: 0)]),
-              ),
-            ),
-          ),
-          Positioned.fill(
-            bottom: 14,
-            child: GestureDetector(
-              onTap: () => app.onPin(s.id),
-              child: Semantics(
-                button: true,
-                label: '${s.city}: ${s.title}',
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-                  decoration: BoxDecoration(
-                    color: p.dark ? const Color(0xE60A1A28) : const Color(0xEBFFFFFF),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: selected ? c : p.glassLine),
-                    boxShadow: p.shadow,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${s.cc} · ${s.city}'.toUpperCase(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: mono(9.5, c: p.muted, ls: 0.06),
-                            ),
-                          ),
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(color: c, shape: BoxShape.circle),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            fmtS(s.sent),
-                            style: mono(9.5, w: FontWeight.w700, c: p.fg, ls: 0),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        s.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: body(12.5, w: FontWeight.w700, h: 1.25),
-                      ),
-                    ],
-                  ),
-                ),
               ),
             ),
           ),
