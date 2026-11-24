@@ -25,7 +25,8 @@ class Glass extends StatelessWidget {
       decoration: BoxDecoration(borderRadius: r, boxShadow: p.shadow),
       child: ClipRRect(
         borderRadius: r,
-        child: BackdropFilter(
+        // Grouped: every panel under the screen's BackdropGroup shares one blur pass.
+        child: BackdropFilter.grouped(
           filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
           child: Container(
             padding: padding,
