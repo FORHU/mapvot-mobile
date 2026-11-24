@@ -1,6 +1,6 @@
-// Records up to 20 seconds from the microphone into a temp file on this device; nothing
-// is uploaded. Without mic access it still runs the timer, so the flow can be tried,
-// and reports `simulated`.
+// Records up to 20 seconds from the microphone into a temp .m4a (AAC in MP4) on this
+// device; VoiceFlow decides whether to publish it. Without mic access it still runs the
+// timer, so the flow can be tried, and reports `simulated`.
 
 import 'dart:async';
 import 'dart:io';
@@ -59,7 +59,8 @@ class Recorder extends ChangeNotifier {
       if (useMic && await _rec.hasPermission()) {
         final dir = await getTemporaryDirectory();
         final path = '${dir.path}${Platform.pathSeparator}mapvot-${DateTime.now().millisecondsSinceEpoch}.m4a';
-        await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, numChannels: 1), path: path);
+        // 48 kbps mono: ~120 KB per 20 s, well under the API's 400 KB upload cap.
+        await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, numChannels: 1, bitRate: 48000), path: path);
         _usingMic = true;
         final hist = List<double>.filled(26, 0.18);
         _amp = _rec.onAmplitudeChanged(const Duration(milliseconds: 80)).listen((a) {

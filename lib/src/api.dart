@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'models.dart';
+import 'links.dart' show LinkVoice;
 
 const apiUrl = String.fromEnvironment('MAPVOT_API_URL', defaultValue: 'https://api-dev.mapvot.com');
 const mapboxToken = String.fromEnvironment('MAPBOX_TOKEN');
@@ -16,12 +17,41 @@ class ClustersResult {
   final List<Story> stories;
 }
 
-class RateResult {
-  RateResult.ok(this.ratings) : status = 200;
-  RateResult.failed(this.status) : ratings = null;
+/// Public voice clips (GET /api/voices). [supported] is false when the API has no voice
+/// endpoint yet (404).
+class VoicesResult {
+  VoicesResult(this.voices) : supported = true;
+  VoicesResult.unsupported() : voices = const [], supported = false;
+  final List<LinkVoice> voices;
+  final bool supported;
+}
+
+class PublishResult {
+  PublishResult.ok(this.voice) : status = 200;
+  PublishResult.failed(this.status) : voice = null;
   final int status;
-  final RatingSummary? ratings;
-  bool get ok => status >= 200 && status < 300;
+  final LinkVoice? voice;
+}
+
+/// Where everyone can stream a public clip until it expires.
+String voiceAudioUrl(String id) => '${apiUrl.replaceAll(RegExp(r'/+$'), '')}/api/voices/${Uri.encodeComponent(id)}/audio';
+
+/// A clip from mapvot-api. [LinkVoice.linkId] is empty until the API stores which link a voice is on.
+LinkVoice? clipFromJson(Object? j) {
+  if (j is! Map) return null;
+  final id = j['id'], story = j['clusterId'], exp = j['expiresAt'];
+  if (id is! String || story is! String || exp is! num) return null;
+  final ms = j['durationMs'];
+  return LinkVoice(
+    id: id,
+    storyId: story,
+    linkId: (j['linkId'] as String?) ?? '',
+    cc: (j['countryCode'] as String?) ?? '',
+    emo: (j['emotion'] as String?) ?? 'Worried',
+    dur: ms is num ? (ms / 1000).round().clamp(1, 60) : 1,
+    exp: DateTime.fromMillisecondsSinceEpoch(exp.round()),
+    url: voiceAudioUrl(id),
+  );
 }
 
 class Api {
@@ -46,21 +76,54 @@ class Api {
     return ClustersResult(Cycle.fromJson(body['cycle']), stories);
   }
 
-  /// Saves the reader's two picks. [rater] is this device's random id: rating again
-  /// replaces the earlier picks instead of adding another vote.
-  Future<RateResult> rate(String storyId, List<String> picks, String rater, {String? lieUrl}) async {
+  /// Every public clip from the last 30 minutes, newest first.
+  Future<VoicesResult> voices() async {
+    final res = await _c.get(_u('/api/voices')).timeout(const Duration(seconds: 10));
+    if (res.statusCode == 404) return VoicesResult.unsupported();
+    if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+    final body = jsonDecode(res.body);
+    final list = body is Map ? (body['voices'] as List? ?? const []) : const [];
+    return VoicesResult([for (final v in list) ?clipFromJson(v)]);
+  }
+
+  /// Publishes a recorded clip so anyone can hear it for 30 minutes. [mime] is the
+  /// container (audio/mp4 for AAC in .m4a); the API checks the bytes match it.
+  Future<PublishResult> publishVoice(
+    String storyId,
+    List<int> audio, {
+    required String mime,
+    required int ms,
+    required String emotion,
+    required String country,
+    List<String> picks = const [],
+    required String rater,
+    String? linkId,
+    String? linkUrl,
+  }) async {
     final res = await _c
         .post(
-          _u('/api/clusters/${Uri.encodeComponent(storyId)}/ratings'),
+          _u('/api/clusters/${Uri.encodeComponent(storyId)}/voices'),
           headers: {'content-type': 'application/json', 'x-mapvot-rater': rater},
-          body: jsonEncode({'picks': picks, if (picks.contains('lie') && lieUrl != null) 'lie_source_url': lieUrl}),
+          body: jsonEncode({
+            'mime': mime,
+            'audio_base64': base64Encode(audio),
+            'duration_ms': ms.clamp(500, 20000),
+            'emotion': emotion,
+            'country_code': country,
+            // The API wants exactly two picks or none; links take a single mark.
+            if (picks.length == 2) 'picks': picks,
+            // Ignored by today's API; lets it keep the link once it supports voices on links.
+            'link_id': ?linkId,
+            'link_url': ?linkUrl,
+          }),
         )
-        .timeout(const Duration(seconds: 15));
-    if (res.statusCode < 200 || res.statusCode >= 300) return RateResult.failed(res.statusCode);
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode < 200 || res.statusCode >= 300) return PublishResult.failed(res.statusCode);
     Object? body;
     try {
       body = jsonDecode(res.body);
     } catch (_) {}
-    return RateResult.ok(body is Map ? RatingSummary.fromJson(body['ratings']) : null);
+    final v = body is Map ? clipFromJson(body['voice']) : null;
+    return v == null ? PublishResult.failed(502) : PublishResult.ok(v);
   }
 }

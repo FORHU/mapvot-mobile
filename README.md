@@ -18,7 +18,7 @@ flutter run --dart-define-from-file=env.json
 |---|---|---|
 | `MAPBOX_TOKEN` | none | Public Mapbox token. Without it the globe shows a placeholder; everything else works. |
 | `MAPVOT_API_URL` | `https://api-dev.mapvot.com` | mapvot-api base URL. |
-| `MAPBOX_GLOBE_STYLE` | `mapbox://styles/mapbox/standard-satellite` | Its day/night light preset backs Settings → Map style. |
+| `MAPBOX_GLOBE_STYLE` | `mapbox://styles/mapbox/standard-satellite` | Its day/night light preset follows the phone's dark mode. |
 
 `env.json` is git-ignored. These settings are compiled into the app, so only put public values in them.
 
@@ -59,7 +59,16 @@ Secrets live in the `play-store` environment:
 
 ```sh
 flutter analyze
-flutter test        # renders every screen at 390×844 and 360×640, light and dark; fails on any overflow
+flutter test        # renders every state at 390×844 and 360×640, light and dark (fails on any overflow), plus the link logic
+```
+
+## Logo and app icons
+
+The logo SVGs are in `assets/brand/`. After changing them, rebuild the Android and iOS icons and splash images:
+
+```sh
+flutter test tool/brand_icons.dart   # renders every PNG with Flutter's SVG renderer
+python tool/strip_alpha.py           # iOS icons must have no alpha (needs Pillow)
 ```
 
 ## Code map
@@ -67,29 +76,30 @@ flutter test        # renders every screen at 390×844 and 360×640, light and d
 | Path | What it does |
 |---|---|
 | `lib/main.dart` | Entry point: Mapbox token, light and dark themes |
-| `lib/src/app_state.dart` | One `ChangeNotifier` for stories, navigation, preferences, own clips/picks/evidence; polls the API every 60 s and on resume |
-| `lib/src/api.dart` | `GET /api/clusters`, `POST /api/clusters/:id/ratings` |
+| `lib/src/app_state.dart` | One `ChangeNotifier`: stories, where the reader is (country, headline, open link), their links, marks and voices, the camera; polls the API every 60 s and on resume |
+| `lib/src/api.dart` | `GET /api/clusters`, `GET /api/voices`, `POST /api/clusters/:id/voices` |
 | `lib/src/models.dart` | API shapes → `Story`; mood colours, formatting, country list |
-| `lib/src/sample.dart` | Sample data (see below); same generator as the web app, so both show the same numbers |
+| `lib/src/links.dart` | The mind map: links, the six marks, Against/Support pages, what the reader added (kept on the phone), sample voices, history |
+| `lib/src/geo.dart` | Places a headline's links on the map around its city, level by level |
 | `lib/src/recorder.dart` | 20-second mic recording to a temp file |
-| `lib/src/shell.dart` | Globe underneath; the current screen, sheet and toast on top; Android back handling |
-| `lib/src/widgets/globe.dart` | Mapbox globe: story dots, selection ring, vote arcs, NASA night lights, headline cards |
-| `lib/src/widgets/parts.dart` | Glass panels, buttons, badges, tab bar, story rows, voice clips |
-| `lib/src/screens/home.dart` | Welcome, globe home with the story deck, expanded story, settings |
-| `lib/src/screens/screens.dart` | Search, Voices, record → rate → sent, Pulse, Today in 60 seconds, Evidence map |
+| `lib/src/sfx.dart` | Tap, vote and recording sounds, synthesised in code |
+| `lib/src/sample.dart` | Seeded sample generator; same as the web app, so both show the same numbers |
+| `lib/src/shell.dart` | Globe underneath, the screen and toast on top; Android back steps out one level at a time |
+| `lib/src/widgets/globe.dart` | Mapbox globe: country pins and groups, cycling country cards, headline pop-outs, link cards on the map |
+| `lib/src/widgets/parts.dart` | Glass panels, buttons, labels, the Sample tag, toasts |
+| `lib/src/screens/main_screen.dart` | The one screen: welcome, country bar and picker, states, crumbs, the dock (marks, voices, recording, linking a source), history |
 
 ## Live vs sample
 
 **Live from mapvot-api:**
-- Stories, the 12-hour cycle, and mood (sentiment) scores.
-- Articles and reader ratings. Picking two indicators posts them to the API under a random per-install id (`x-mapvot-rater`), so rating again replaces the earlier picks.
+- Stories (headlines), their articles, the 12-hour cycle and mood scores.
+- Each story's articles are its first Support links.
+- Your recorded voices are uploaded to the story and play for everyone for 30 minutes. The link id is sent too; the API doesn't store it yet.
 
 **Sample (marked "Sample" in the UI) until the API serves it:**
-- Other people's voice clips.
-- Where the votes came from, and the arcs on the globe.
-- Indicator bars, only when an older API sends no ratings.
+- Other people's marks on links, their voices on links, and the earlier days of an issue's history.
 
 **On this device only:**
-- Your own clips, which delete themselves after 30 minutes.
-- Evidence links you attach.
-- Your preferences.
+- Links you add (Against or Support), your marks and +1s.
+- Your own clips' place on a link, and failed uploads waiting for Retry.
+- Your home country.

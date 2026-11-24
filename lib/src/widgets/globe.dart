@@ -1,104 +1,42 @@
-// Mapbox satellite globe: mood-coloured story dots, selection ring, vote-origin arcs,
-// NASA night lights, and headline cards that follow the dots on screen.
+// The Mapbox satellite globe and everything pinned to it:
+// - one pin per country with news; crowded neighbours merge into a numbered bubble
+// - a news card on every country in view, cycling through its issues every 4 seconds
+// - the chosen country's headlines popped out around its pin
+// - an open headline's mind map: link cards placed on the map around the city, which
+//   grow and shrink with the map and turn into coloured dots when zoomed out.
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:ui' show PictureRecorder;
 
 import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Visibility, Size;
 
 import '../api.dart';
 import '../app_state.dart';
+import '../geo.dart';
+import '../icons.dart';
+import '../links.dart';
 import '../models.dart';
-import '../sample.dart';
+import '../sample.dart' show seeded;
 import '../theme.dart';
+import 'parts.dart';
 
-// NASA Black Marble (VIIRS city lights) via GIBS: free, no key. Backs the "Night lights" map
-// style, since Standard Satellite's own night preset only restyles labels, not the imagery.
+// NASA Black Marble (VIIRS city lights) via GIBS: free, no key. Shown in dark mode, since
+// Standard Satellite's own night preset only restyles labels, not the imagery.
 const _nightTiles =
     'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png';
-const _src = 'stories';
-const _arcSrc = 'arcs';
 const _nightSrc = 'night';
-const _lNight = 'night-lights', _lGlow = 'st-glow', _lCore = 'st-core', _lSel = 'st-sel', _lArcs = 'st-arcs';
-
-const _popW = 158.0;
-const _popH = 66.0;
+const _lNight = 'night-lights';
 
 /// Mapbox globe diameter is worldSize / π, with worldSize = 512 · 2^zoom.
 double _zoomForDiameter(double px) => math.log(px * math.pi / 512) / math.ln2;
 
-double _zoomFor(String kind, Size s) {
-  final base = math.min(s.width, s.height);
-  final k = const {'focus': 1.35, 'home': 1.25, 'overview': 1.0, 'welcome': 0.95}[kind]!;
-  return _zoomForDiameter(base * k);
-}
+const _cardFull = Size(200, 113), _cardSm = Size(168, 52);
+const _tcW = 150.0, _tcH = 62.0;
 
-MbxEdgeInsets _padding(GlobeMode mode, double h, double freeTop) {
-  var top = 0.0, bottom = 0.0;
-  if (mode == GlobeMode.globe || mode == GlobeMode.story || mode == GlobeMode.settings) {
-    // Centre the globe low enough that its top edge clears the story deck.
-    top = math.min(freeTop + 120, h * 0.6);
-    bottom = math.min(110, h * 0.15);
-  } else if (mode == GlobeMode.welcome) {
-    bottom = h * 0.42;
-  } else if (mode == GlobeMode.replay) {
-    top = 80;
-    bottom = math.min(280, h * 0.35);
-  }
-  return MbxEdgeInsets(top: top, left: 0, bottom: bottom, right: 0);
-}
-
-/// Several stories often share a city's coordinates; fan them out so each stays tappable.
-Map<String, (double, double)> _spread(List<Story> stories) {
-  final seen = <String, int>{};
-  final out = <String, (double, double)>{};
-  for (final s in stories) {
-    final key = '${s.lat.toStringAsFixed(3)},${s.lng.toStringAsFixed(3)}';
-    final i = seen[key] ?? 0;
-    seen[key] = i + 1;
-    final r = i == 0 ? 0.0 : 0.035 * math.sqrt(i);
-    final a = i * 2.39996;
-    out[s.id] = (s.lng + r * math.cos(a), s.lat + r * math.sin(a));
-  }
-  return out;
-}
-
-String _hex(Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
-
-/// Great-circle points between two (lng, lat) pairs, so arcs follow the globe.
-List<List<double>> _greatCircle((double, double) p1, (double, double) p2, [int steps = 64]) {
-  const r = math.pi / 180;
-  List<double> v(double lng, double lat) => [math.cos(lat * r) * math.cos(lng * r), math.cos(lat * r) * math.sin(lng * r), math.sin(lat * r)];
-  final a = v(p1.$1, p1.$2), b = v(p2.$1, p2.$2);
-  final d = math.acos((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).clamp(-1.0, 1.0));
-  if (d < 1e-6) {
-    return [
-      [p1.$1, p1.$2],
-      [p2.$1, p2.$2],
-    ];
-  }
-  final pts = <List<double>>[];
-  for (var i = 0; i <= steps; i++) {
-    final t = i / steps;
-    final aa = math.sin((1 - t) * d) / math.sin(d), bb = math.sin(t * d) / math.sin(d);
-    final x = aa * a[0] + bb * b[0], y = aa * a[1] + bb * b[1], z = aa * a[2] + bb * b[2];
-    var lng = math.atan2(y, x) / r;
-    // Keep each step within 180° of the last so the line doesn't wrap the whole globe at the antimeridian.
-    if (pts.isNotEmpty) {
-      final prev = pts.last[0];
-      while (lng - prev > 180) {
-        lng -= 360;
-      }
-      while (lng - prev < -180) {
-        lng += 360;
-      }
-    }
-    pts.add([lng, math.atan2(z, math.sqrt(x * x + y * y)) / r]);
-  }
-  return pts;
-}
+/// Neighbouring pins closer than this merge into one bubble.
+const _groupPx = 34.0;
 
 class GlobeView extends StatefulWidget {
   const GlobeView({super.key});
@@ -107,84 +45,147 @@ class GlobeView extends StatefulWidget {
   State<GlobeView> createState() => _GlobeViewState();
 }
 
-class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
+class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMixin implements GlobeHandle {
   MapboxMap? _map;
   bool _ready = false;
   bool _interacted = false;
   Size _size = Size.zero;
   late AppState _app;
-  Timer? _spin;
+  Timer? _spin, _tapT;
   ViewportState? _viewport;
   StreamSubscription<Object?>? _panSub;
+  late final AnimationController _ping;
 
-  // Last values pushed to the map, so each sync only sends what changed.
-  List<Story>? _sStories;
-  String? _sSel;
-  String? _sCat;
-  Layers? _sLayers;
-  String? _sArcs;
-  String? _sStyle;
+  @override
+  void initState() {
+    super.initState();
+    _ping = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+    // Pins only exist on a real map (tests and token-less builds show a placeholder).
+    if (mapboxToken.isNotEmpty) _ping.repeat();
+  }
+
+  // Camera, kept from the last camera event.
+  double _zoom = 1;
+  (double, double) _centre = (22, 125);
+  DateTime _camAt = DateTime(0);
+
+  // Screen positions of everything pinned to the map, from the last projection.
+  Map<String, Offset> _px = {};
+  bool _busy = false, _again = false;
   bool? _sDark;
-  GlobeMode? _sMode;
-  double? _sFreeTop;
 
-  Map<String, (double, double)> _pos = {};
-  Map<String, Offset> _pops = {};
-  Point? _center;
-  bool _popBusy = false, _popAgain = false;
+  /// Card size each country's card had last frame, so cards don't flip size mid-move.
+  final Map<String, Size?> _mode = {};
+  DateTime? _lastTap;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _app = AppScope.of(context);
     _app.globe = this;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
   }
 
   @override
   void dispose() {
     _spin?.cancel();
+    _tapT?.cancel();
     _panSub?.cancel();
+    _ping.dispose();
     if (_app.globe == this) _app.globe = null;
     super.dispose();
   }
 
+  /* ---------------- camera ---------------- */
+
+  MbxEdgeInsets get _pad {
+    final h = _size.height;
+    final top = _app.bandTop.clamp(0.0, h * 0.7);
+    final bottom = (h - _app.bandBottom).clamp(0.0, h * 0.7);
+    return MbxEdgeInsets(top: top, left: 0, bottom: bottom, right: 0);
+  }
+
+  double get _baseZoom => _zoomForDiameter(math.min(_size.width, _size.height));
+
   @override
-  void fly(double lat, double lng, ZoomKind kind) {
+  void frame() {
     final map = _map;
-    if (map == null) return;
+    if (map == null || _size.isEmpty) return;
+    final app = _app;
+    double lat, lng, zoom;
+    if (app.welcome) {
+      _interacted = false;
+      (lat, lng) = app.centreOf(app.home);
+      zoom = _baseZoom + math.log(0.95) / math.ln2;
+    } else if (app.story case final s?) {
+      final g = app.lens == Lens.map ? app.geo : null;
+      if (app.zout) {
+        (lat, lng, zoom) = (s.lat, s.lng, _baseZoom);
+      } else if (g != null) {
+        (lat, lng, zoom) = (g.focusItem.lat, g.focusItem.lng, g.zoom);
+      } else {
+        (lat, lng, zoom) = (s.lat, s.lng, 5.0);
+      }
+    } else {
+      (lat, lng) = app.centreOf(app.cc);
+      zoom = _baseZoom + (app.zout ? 0 : math.log(1.7) / math.ln2);
+    }
     _interacted = true;
-    _flyTo = (Point(coordinates: Position(lng, lat)), _zoomFor(kind.name, _size), DateTime.now());
     map.flyTo(
-      CameraOptions(center: _flyTo!.$1, zoom: _flyTo!.$2, padding: _padding(_app.globeMode, _size.height, _app.freeTop)),
-      MapAnimationOptions(duration: 1600),
+      CameraOptions(
+        center: Point(coordinates: Position(lng, lat)),
+        zoom: zoom,
+        padding: _pad,
+      ),
+      MapAnimationOptions(duration: 1400),
     );
   }
 
-  /// Target of the last fly, so a re-frame right after it keeps going there instead of cancelling it.
-  (Point, double, DateTime)? _flyTo;
+  @override
+  void zoomIn(double lat, double lng) {
+    _interacted = true;
+    _map?.flyTo(
+      CameraOptions(
+        center: Point(coordinates: Position(lng, lat)),
+        zoom: math.max(_zoom + 1.2, _baseZoom + 1.6),
+        padding: _pad,
+      ),
+      MapAnimationOptions(duration: 1000),
+    );
+  }
 
   Future<void> _onCreated(MapboxMap map) async {
     _map = map;
-    await map.gestures.updateSettings(GesturesSettings(pitchEnabled: false));
+    await map.gestures.updateSettings(GesturesSettings(pitchEnabled: false, rotateEnabled: false));
     await map.scaleBar.updateSettings(ScaleBarSettings(enabled: false));
     await map.compass.updateSettings(CompassSettings(enabled: false));
     _panSub = map.gestures.pan.gestureEvents.listen((_) => _interacted = true);
+    map.addInteraction(TapInteraction.onMap(_onTap));
     // Slow spin on the welcome screen until someone touches the globe.
     _spin = Timer.periodic(const Duration(seconds: 2), (_) async {
-      if (_interacted || _app.globeMode != GlobeMode.welcome || !_ready) return;
-      final c = (await map.getCameraState()).center.coordinates;
-      map.easeTo(CameraOptions(center: Point(coordinates: Position(c.lng - 6, c.lat))), MapAnimationOptions(duration: 2000));
+      if (_interacted || !_app.welcome || !_ready) return;
+      map.easeTo(CameraOptions(center: Point(coordinates: Position(_centre.$2 - 6, _centre.$1))), MapAnimationOptions(duration: 2000));
     });
+  }
+
+  /// A tap on the map itself. Waits briefly so a double-tap (which zooms in) isn't also a tap.
+  void _onTap(MapContentGestureContext c) {
+    _interacted = true;
+    final now = DateTime.now();
+    final double = _lastTap != null && now.difference(_lastTap!).inMilliseconds < 320;
+    _lastTap = now;
+    _tapT?.cancel();
+    if (double) return;
+    final p = c.point.coordinates;
+    _tapT = Timer(const Duration(milliseconds: 320), () => _app.tapGlobe(p.lat.toDouble(), p.lng.toDouble()));
   }
 
   Future<void> _onStyle(StyleLoadedEventData _) async {
     final map = _map;
     if (map == null) return;
-    final st = map;
+    final dark = context.p.dark;
     try {
-      await st.setStyleImportConfigProperties('basemap', {
-        'lightPreset': _app.mapStyle == 'night' ? 'night' : 'day',
+      await map.setStyleImportConfigProperties('basemap', {
+        'lightPreset': dark ? 'night' : 'day',
         'showPlaceLabels': false,
         'showRoadLabels': false,
         'showPointOfInterestLabels': false,
@@ -194,327 +195,112 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
     } catch (_) {
       // A custom MAPBOX_GLOBE_STYLE without the Standard config keeps its own look.
     }
-    await st.setProjection(StyleProjection(name: StyleProjectionName.globe));
-    await st.addSource(RasterSource(id: _nightSrc, tiles: [_nightTiles], tileSize: 256, maxzoom: 8));
-    await st.addSource(GeoJsonSource(id: _src, data: '{"type":"FeatureCollection","features":[]}'));
-    await st.addSource(GeoJsonSource(id: _arcSrc, data: '{"type":"FeatureCollection","features":[]}'));
-
-    List<Object> size(num a, num b, num c) => [
-      'interpolate',
-      ['linear'],
-      ['get', 'n'],
-      1,
-      a,
-      5,
-      b,
-      20,
-      c,
-    ];
-    Future<void> layer(Map<String, Object> l) => st.addStyleLayer(jsonEncode(l), null);
-    await layer({
-      'id': _lNight,
-      'type': 'raster',
-      'source': _nightSrc,
-      'slot': 'bottom',
-      'layout': {'visibility': _app.mapStyle == 'night' ? 'visible' : 'none'},
-      'paint': {'raster-emissive-strength': 1, 'raster-fade-duration': 200},
-    });
-    await layer({
-      'id': _lArcs,
-      'type': 'line',
-      'source': _arcSrc,
-      'slot': 'top',
-      'layout': {'line-cap': 'round'},
-      'paint': {
-        'line-color': '#ffffff',
-        'line-width': 2,
-        'line-opacity': 0.9,
-        'line-dasharray': [2, 1.5],
-        'line-emissive-strength': 1,
-      },
-    });
-    await layer({
-      'id': _lGlow,
-      'type': 'circle',
-      'source': _src,
-      'slot': 'top',
-      'paint': {
-        'circle-color': ['get', 'c'],
-        'circle-radius': size(16, 26, 40),
-        'circle-blur': 0.85,
-        'circle-opacity': 0.75,
-        'circle-pitch-alignment': 'map',
-        'circle-emissive-strength': 1,
-      },
-    });
-    await layer({
-      'id': _lCore,
-      'type': 'circle',
-      'source': _src,
-      'slot': 'top',
-      'paint': {
-        'circle-color': ['get', 'c'],
-        'circle-radius': size(5, 8, 13),
-        'circle-stroke-color': 'rgba(255,255,255,0.9)',
-        'circle-stroke-width': 2.5,
-        'circle-pitch-alignment': 'map',
-        'circle-emissive-strength': 1,
-      },
-    });
-    await layer({
-      'id': _lSel,
-      'type': 'circle',
-      'source': _src,
-      'slot': 'top',
-      'filter': [
-        '==',
-        ['get', 'id'],
-        '',
-      ],
-      'paint': {
-        'circle-color': 'rgba(0,0,0,0)',
-        'circle-radius': size(11, 14, 19),
-        'circle-stroke-color': ['get', 'c'],
-        'circle-stroke-width': 2.5,
-        'circle-pitch-alignment': 'map',
-        'circle-emissive-strength': 1,
-      },
-    });
-    for (final id in [_lCore, _lGlow]) {
-      map.addInteraction(
-        TapInteraction(FeaturesetDescriptor(layerId: id), (f, _) {
-          final sid = f.properties['id'];
-          if (sid is String) _app.onPin(sid);
-        }),
-      );
-    }
+    await map.setProjection(StyleProjection(name: StyleProjectionName.globe));
+    await map.addSource(RasterSource(id: _nightSrc, tiles: [_nightTiles], tileSize: 256, maxzoom: 8));
+    await map.addStyleLayer(
+      '{"id":"$_lNight","type":"raster","source":"$_nightSrc","slot":"bottom","layout":{"visibility":"${dark ? 'visible' : 'none'}"},'
+      '"paint":{"raster-emissive-strength":1,"raster-fade-duration":200}}',
+      null,
+    );
+    _sDark = dark;
     _ready = true;
-    // Everything needs pushing to the fresh style.
-    _sStories = null;
-    _sSel = _sCat = _sArcs = _sStyle = null;
-    _sLayers = null;
-    _sDark = null;
-    _sMode = null;
-    await _sync();
+    _app.globe = this;
+    frame();
+    _schedule();
   }
 
-  /// Pushes app state that changed since the last sync to the map.
-  Future<void> _sync() async {
+  Future<void> _syncStyle() async {
     final map = _map;
     if (!_ready || map == null || !mounted) return;
-    final st = map;
-    final app = _app;
-    final mode = app.globeMode;
     final dark = context.p.dark;
-
-    Future<void> props(String layer, Map<String, Object> p) => st.setStyleLayerProperties(layer, jsonEncode(p));
-
-    if (!identical(_sStories, app.stories)) {
-      _sStories = app.stories;
-      _pos = _spread(app.stories);
-      await st.setStyleSourceProperty(
-        _src,
-        'data',
-        jsonEncode({
-          'type': 'FeatureCollection',
-          'features': [
-            for (final s in app.stories)
-              {
-                'type': 'Feature',
-                'geometry': {
-                  'type': 'Point',
-                  'coordinates': [_pos[s.id]!.$1, _pos[s.id]!.$2],
-                },
-                'properties': {'id': s.id, 'cat': s.cat, 'n': s.n, 'c': _hex(sentColor(s.sent))},
-              },
-          ],
-        }),
-      );
-      _schedulePops();
-    }
-
-    final selOn = mode == GlobeMode.globe || mode == GlobeMode.story || mode == GlobeMode.replay || mode == GlobeMode.settings;
-    final sel = (selOn ? (mode == GlobeMode.replay ? app.replayStory : app.story?.id) : null) ?? '';
-    if (sel != _sSel) {
-      _sSel = sel;
-      await props(_lSel, {
-        'filter': [
-          '==',
-          ['get', 'id'],
-          sel,
-        ],
-      });
-      _schedulePops();
-    }
-
-    if (app.cat != _sCat) {
-      _sCat = app.cat;
-      final match = app.cat == 'All'
-          ? ['literal', true]
-          : [
-              '==',
-              ['get', 'cat'],
-              app.cat,
-            ];
-      await props(_lCore, {
-        'circle-opacity': ['case', match, 1, 0.25],
-        'circle-stroke-opacity': ['case', match, 1, 0.25],
-      });
-      await props(_lGlow, {
-        'circle-opacity': ['case', match, 0.75, 0.15],
-      });
-    }
-
-    final l = app.layers;
-    if (_sLayers == null || _sLayers!.heat != l.heat || _sLayers!.arcs != l.arcs || _sLayers!.pop != l.pop) {
-      _sLayers = l;
-      await st.setStyleLayerProperty(_lGlow, 'visibility', l.heat ? 'visible' : 'none');
-      await st.setStyleLayerProperty(_lArcs, 'visibility', l.arcs ? 'visible' : 'none');
-      _schedulePops();
-    }
-
-    // Vote-origin arcs (sample) into the selected story.
-    final arcStory = mode == GlobeMode.replay ? (app.replayStory == null ? null : app.byId[app.replayStory]) : app.story;
-    final showArcs = l.arcs && arcStory != null && (mode == GlobeMode.globe || mode == GlobeMode.story || mode == GlobeMode.replay);
-    final arcKey = showArcs ? '${arcStory.id}:${app.stories.length}' : '';
-    if (arcKey != _sArcs) {
-      _sArcs = arcKey;
-      final lines = !showArcs
-          ? const <Object>[]
-          : [
-              for (final o in origins(arcStory, app.stories).where((o) => o.s != null && o.s!.id != arcStory.id))
-                {
-                  'type': 'Feature',
-                  'properties': <String, Object>{},
-                  'geometry': {'type': 'LineString', 'coordinates': _greatCircle((o.s!.lng, o.s!.lat), (arcStory.lng, arcStory.lat))},
-                },
-            ];
-      await st.setStyleSourceProperty(_arcSrc, 'data', jsonEncode({'type': 'FeatureCollection', 'features': lines}));
-    }
-    if (dark != _sDark) {
-      _sDark = dark;
-      await st.setStyleLayerProperty(_lArcs, 'line-color', dark ? '#80ED99' : '#ffffff');
-    }
-
-    if (app.mapStyle != _sStyle) {
-      _sStyle = app.mapStyle;
-      final night = app.mapStyle == 'night';
-      await st.setStyleLayerProperty(_lNight, 'visibility', night ? 'visible' : 'none');
-      try {
-        await st.setStyleImportConfigProperty('basemap', 'lightPreset', night ? 'night' : 'day');
-      } catch (_) {}
-    }
-
-    // Re-frame the globe when the screen changes (padding moves the centre into the free area).
-    if (mode != _sMode || app.freeTop != _sFreeTop) {
-      final wasWelcome = _sMode == GlobeMode.welcome;
-      _sMode = mode;
-      _sFreeTop = app.freeTop;
-      final padding = _padding(mode, _size.height, app.freeTop);
-      if (mode == GlobeMode.welcome) {
-        _interacted = false;
-        map.easeTo(CameraOptions(padding: padding, zoom: _zoomFor('welcome', _size)), MapAnimationOptions(duration: 800));
-      } else if (mode == GlobeMode.globe || mode == GlobeMode.replay) {
-        final f = _flyTo;
-        if (f != null && DateTime.now().difference(f.$3).inMilliseconds < 1600) {
-          // A fly is under way (e.g. leaving the welcome screen): keep its target, update the padding.
-          map.flyTo(CameraOptions(center: f.$1, zoom: f.$2, padding: padding), MapAnimationOptions(duration: 1200));
-        } else if (!wasWelcome) {
-          map.easeTo(CameraOptions(padding: padding), MapAnimationOptions(duration: 700));
-        }
-      }
-      _schedulePops();
-    }
+    if (dark == _sDark) return;
+    _sDark = dark;
+    await map.setStyleLayerProperty(_lNight, 'visibility', dark ? 'visible' : 'none');
+    try {
+      await map.setStyleImportConfigProperty('basemap', 'lightPreset', dark ? 'night' : 'day');
+    } catch (_) {}
   }
 
   void _onCamera(CameraChangedEventData d) {
-    _center = d.cameraState.center;
-    _schedulePops();
+    final c = d.cameraState.center.coordinates;
+    _centre = (c.lat.toDouble(), c.lng.toDouble());
+    _zoom = d.cameraState.zoom;
+    _camAt = DateTime.now();
+    _schedule();
   }
 
-  /// Lays out the headline cards; at most one projection round-trip in flight at a time.
-  void _schedulePops() {
-    if (_popBusy) {
-      _popAgain = true;
+  /* ---------------- projection ---------------- */
+
+  /// Everything that needs a screen position, by key.
+  Map<String, (double, double)> _points() {
+    final app = _app;
+    final out = <String, (double, double)>{};
+    if (app.story case final s?) {
+      out['city'] = (s.lat, s.lng);
+      if (app.lens == Lens.map) {
+        for (final it in app.geo?.items ?? const <GeoItem>[]) {
+          out['g:${it.key}'] = (it.lat, it.lng);
+        }
+      }
+    } else {
+      for (final c in app.countryCodes) {
+        if (app.ofCountry(c).isNotEmpty) out['cc:$c'] = app.centreOf(c);
+      }
+    }
+    return out;
+  }
+
+  /// Projects the points; at most one projection round-trip in flight at a time.
+  void _schedule() {
+    if (_busy) {
+      _again = true;
       return;
     }
-    _popBusy = true;
-    _layoutPops().whenComplete(() {
-      _popBusy = false;
-      if (_popAgain) {
-        _popAgain = false;
-        _schedulePops();
+    _busy = true;
+    _project().whenComplete(() {
+      _busy = false;
+      if (_again) {
+        _again = false;
+        _schedule();
       }
     });
   }
 
-  /// Picks which headline cards fit (selected first, then hottest facing dots) and where.
-  Future<void> _layoutPops() async {
+  Future<void> _project() async {
     final map = _map;
     if (map == null || !_ready || !mounted) return;
-    final app = _app;
-    final mode = app.globeMode;
-    final freeMode = mode == GlobeMode.globe && app.layers.pop;
-    final selMode = mode == GlobeMode.globe || mode == GlobeMode.replay;
-    final selId = mode == GlobeMode.replay ? app.replayStory : app.story?.id;
-    final c = _center?.coordinates ?? (await map.getCameraState()).center.coordinates;
-    const r = math.pi / 180;
-    final cv = [math.cos(c.lat * r) * math.cos(c.lng * r), math.cos(c.lat * r) * math.sin(c.lng * r), math.sin(c.lat * r)];
-
-    final cand = <(Story, double, bool)>[];
-    for (final s in app.stories) {
-      final sel = selMode && s.id == selId;
-      if (!sel && !freeMode) continue;
-      if (!sel && app.cat != 'All' && s.cat != app.cat) continue;
-      final (lng, lat) = _pos[s.id] ?? (s.lng, s.lat);
-      // How directly the dot faces the viewer (1 = centre of the globe, <0 = far side).
-      final f = math.cos(lat * r) * math.cos(lng * r) * cv[0] + math.cos(lat * r) * math.sin(lng * r) * cv[1] + math.sin(lat * r) * cv[2];
-      if (f < 0.15) continue;
-      cand.add((s, f, sel));
-    }
-    cand.sort((a, b) => ((b.$3 ? 9 : 0) + b.$2 + b.$1.n / 20).compareTo((a.$3 ? 9 : 0) + a.$2 + a.$1.n / 20));
-    final top = cand.take(14).toList();
-    if (top.isEmpty) {
-      if (_pops.isNotEmpty && mounted) setState(() => _pops = {});
+    final pts = _points();
+    if (pts.isEmpty) {
+      if (_px.isNotEmpty) setState(() => _px = {});
       return;
     }
-    final pts = await map.pixelsForCoordinates([
-      for (final it in top) Point(coordinates: Position(_pos[it.$1.id]?.$1 ?? it.$1.lng, _pos[it.$1.id]?.$2 ?? it.$1.lat)),
-    ]);
+    final keys = pts.keys.toList();
+    final res = await map.pixelsForCoordinates([for (final k in keys) Point(coordinates: Position(pts[k]!.$2, pts[k]!.$1))]);
     if (!mounted) return;
-
-    final w = _size.width, h = _size.height;
-    final maxN = w > 700 ? 7 : 4;
-    // The replay and home buttons sit on the right edge; keep cards clear of them.
-    final right = w > 700 ? w - 4 : w - 76;
-    final rects = <Offset>[];
-    final at = <String, Offset>{};
-    for (var i = 0; i < top.length && i < pts.length; i++) {
-      final (s, f, sel) = top[i];
-      final x = pts[i].x, y = pts[i].y;
-      if (x < -20 || x > w + 20 || y < -20 || y > h + 20) continue;
-      final rx = x - 16, ry = y - 80;
-      var ok = sel || (at.length < maxN && f > 0.45 && ry > app.freeTop && y < h - 110 && rx > 4 && rx + _popW < right);
-      if (ok && !sel) {
-        for (final q in rects) {
-          if (rx < q.dx + _popW + 6 && rx + _popW + 6 > q.dx && ry < q.dy + _popH + 6 && ry + _popH + 6 > q.dy) {
-            ok = false;
-            break;
-          }
-        }
-      }
-      if (!ok) continue;
-      rects.add(Offset(rx, ry));
-      at[s.id] = Offset(x, y);
+    const r = math.pi / 180;
+    final (clat, clng) = _centre;
+    final cv = [math.cos(clat * r) * math.cos(clng * r), math.cos(clat * r) * math.sin(clng * r), math.sin(clat * r)];
+    final out = <String, Offset>{};
+    for (var i = 0; i < keys.length && i < res.length; i++) {
+      final (lat, lng) = pts[keys[i]]!;
+      // How directly the point faces the viewer (1 = centre of the globe, <0 = far side).
+      final f = math.cos(lat * r) * math.cos(lng * r) * cv[0] + math.cos(lat * r) * math.sin(lng * r) * cv[1] + math.sin(lat * r) * cv[2];
+      if (f < 0.12) continue;
+      out[keys[i]] = Offset(res[i].x, res[i].y);
     }
-    setState(() => _pops = at);
+    setState(() => _px = out);
   }
+
+  /* ---------------- build ---------------- */
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    // Rebuilds on every app change; push anything new to the map after this frame.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
+    // Rebuilds on every app change; re-project whatever moved after this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncStyle();
+      _schedule();
+    });
 
     if (mapboxToken.isEmpty) {
       return Center(
@@ -532,9 +318,16 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
     return LayoutBuilder(
       builder: (context, box) {
         _size = box.biggest;
-        final mode = app.globeMode;
-        final showPops = mode == GlobeMode.globe || mode == GlobeMode.replay;
+        final lines = <_Line>[];
+        final marks = <(int, Widget)>[];
+        if (app.open) {
+          _buildLinks(app, lines, marks);
+        } else {
+          _buildCountries(app, lines, marks);
+        }
+        marks.sort((a, b) => a.$1.compareTo(b.$1));
         return Stack(
+          clipBehavior: Clip.none,
           children: [
             Positioned.fill(
               child: MapWidget(
@@ -544,108 +337,1129 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
                 // Kept in a field: a new viewport on rebuild would move the camera.
                 viewport: _viewport ??= CameraViewportState(
                   center: Point(coordinates: Position(125, 22)),
-                  zoom: _zoomFor('welcome', _size),
+                  zoom: _zoomForDiameter(math.min(_size.width, _size.height) * 0.95),
                 ),
                 onMapCreated: _onCreated,
                 onStyleLoadedListener: _onStyle,
                 onCameraChangeListener: _onCamera,
               ),
             ),
-            if (showPops)
-              for (final e in _pops.entries)
-                if (app.byId[e.key] case final s?)
-                  Positioned(
-                    left: e.value.dx - 16,
-                    top: e.value.dy,
-                    // Lifted by its own height, so the stem ends on the dot whatever the text size.
-                    child: FractionalTranslation(
-                      translation: const Offset(0, -1),
-                      child: _PinCard(s: s, selected: s.id == (mode == GlobeMode.replay ? app.replayStory : app.story?.id)),
-                    ),
-                  ),
+            Positioned.fill(
+              child: IgnorePointer(child: CustomPaint(painter: _LinesPainter(lines))),
+            ),
+            for (final m in marks) m.$2,
           ],
+        );
+      },
+    );
+  }
+
+  /// Country pins, groups, country cards and the chosen country's headlines.
+  void _buildCountries(AppState app, List<_Line> lines, List<(int, Widget)> marks) {
+    final w = _size.width;
+    final top = app.bandTop, bottom = app.bandBottom;
+    final sel = app.welcome ? null : app.cc;
+
+    // Pins in view, the chosen country first, then the busiest.
+    final list = <(String, Offset, double)>[];
+    for (final c in app.countryCodes) {
+      final o = _px['cc:$c'];
+      if (o == null || o.dx < -20 || o.dx > w + 20 || o.dy < top - 6 || o.dy > bottom + 6) continue;
+      list.add((c, o, app.ofCountry(c).fold(0.0, (a, s) => a + s.heat)));
+    }
+    list.sort((a, b) => ((b.$1 == sel ? 1e9 : 0) + b.$3).compareTo((a.$1 == sel ? 1e9 : 0) + a.$3));
+    if (list.isEmpty) return;
+    final hs = list.map((e) => e.$3);
+    final lo = hs.reduce(math.min), hi = hs.reduce(math.max);
+
+    // Greedy grouping: the busiest country leads, neighbours within reach join it; the chosen country stands alone.
+    final groups = <(Offset, List<(String, Offset, double)>)>[];
+    for (final it in list) {
+      final g = it.$1 == sel ? null : groups.where((g) => g.$2.first.$1 != sel && (g.$1 - it.$2).distance < _groupPx).firstOrNull;
+      if (g != null) {
+        g.$2.add(it);
+      } else {
+        groups.add((it.$2, [it]));
+      }
+    }
+
+    final singles = <(String, Offset)>[];
+    for (final (at, m) in groups) {
+      if (m.length == 1) {
+        final c = m.first.$1;
+        final lead = app.ofCountry(c).first;
+        final size = 11 + 7 * (m.first.$3 - lo) / ((hi - lo) == 0 ? 1 : hi - lo);
+        marks.add((
+          c == sel ? 300 : 200,
+          _at(
+            at,
+            _Pin(
+              color: sentColor(lead.sent),
+              size: c == sel ? 20 : size,
+              selected: c == sel,
+              ping: _ping,
+              label: '${app.nameOf(c)}: ${app.ofCountry(c).length} issues. Show them',
+              onTap: () => app.pickCountry(c),
+            ),
+          ),
+        ));
+        singles.add((c, at));
+      } else {
+        var la = 0.0, ln = 0.0;
+        for (final x in m) {
+          final (a, b) = app.centreOf(x.$1);
+          la += a;
+          ln += b;
+        }
+        marks.add((
+          250,
+          _at(
+            at,
+            _Cluster(
+              n: m.length,
+              color: sentColor(app.ofCountry(m.first.$1).first.sent),
+              ping: _ping,
+              label: '${m.length} countries here: ${m.map((x) => app.nameOf(x.$1)).join(', ')}. Zoom in',
+              onTap: () => app.zoomCluster(la / m.length, ln / m.length),
+            ),
+          ),
+        ));
+      }
+    }
+
+    // The chosen country's headlines pop out around its pin.
+    final placed = <Rect>[Rect.fromLTWH(w - 72, bottom - 150, 72, 150)]; // clear of the round buttons
+    final selAt = sel == null ? null : _px['cc:$sel'];
+    if (sel != null && selAt != null && !app.picker && !app.loading && selAt.dy > top && selAt.dy < bottom) {
+      final L = app.ofCountry(sel).take(4).toList();
+      for (var i = 0; i < L.length; i++) {
+        final s = L[i];
+        final right = i % 2 == 1, low = i >= 2, mid = L.length == 3 && i == 2;
+        var x = mid ? selAt.dx - _tcW / 2 : (right ? selAt.dx + 12 : selAt.dx - 12 - _tcW);
+        var y = low ? selAt.dy + (mid ? 26 : 18) : selAt.dy - 18 - _tcH;
+        x = x.clamp(14.0, math.max(14.0, w - 14 - _tcW));
+        y = y.clamp(top + 6, math.max(top + 6, bottom - 6 - _tcH));
+        final r = Rect.fromLTWH(x, y, _tcW, _tcH);
+        placed.add(r);
+        final c = sentColor(s.sent);
+        lines.add(_Line.straight(selAt, Offset(selAt.dx.clamp(x + 10, x + _tcW - 10), selAt.dy.clamp(y, y + _tcH)), c, 1.4));
+        marks.add((
+          320 + i,
+          Positioned(
+            left: x,
+            top: y,
+            child: _PopIn(
+              key: ValueKey('tc${s.id}'),
+              delay: i * 60,
+              child: _HeadlineCard(s: s, onTap: () => app.openStory(s.id)),
+            ),
+          ),
+        ));
+      }
+    }
+
+    // Every other country in view shows its news card. Where cards would collide they
+    // shrink, then fall back to the pin; while the camera moves no card changes size.
+    final moving = DateTime.now().difference(_camAt).inMilliseconds < 300;
+    final seen = <String>{};
+    singles.sort((a, b) => (_mode[b.$1] != null ? 1 : 0) - (_mode[a.$1] != null ? 1 : 0));
+    for (final (c, at) in singles) {
+      if (app.picker || c == sel) continue;
+      final f = _facing(app.centreOf(c));
+      Size? mode;
+      var dx = 0.0;
+      if (f > 0.3) {
+        final was = _mode[c];
+        final tries = moving ? [?was] : (was == _cardSm ? [_cardSm, _cardFull] : [_cardFull, _cardSm]);
+        for (final m in tries) {
+          final x0 = at.dx - 16;
+          dx = 0;
+          if (x0 + m.width > w - 6) dx = w - 6 - (x0 + m.width);
+          if (x0 + dx < 6) dx = 6 - x0;
+          final r = Rect.fromLTWH(x0 + dx, at.dy - 20 - m.height, m.width, m.height);
+          if (r.top < top + 4 || at.dy > bottom - 4) continue;
+          if (!moving && placed.any((q) => q.inflate(6).overlaps(r))) continue;
+          placed.add(r);
+          mode = m;
+          break;
+        }
+      }
+      _mode[c] = mode;
+      seen.add(c);
+      if (mode == null) continue;
+      final L = app.ofCountry(c).take(4).toList();
+      final stagger = (seeded(c)() * 1800).round();
+      final idx = ((app.now.millisecondsSinceEpoch + stagger) ~/ 4000) % L.length;
+      marks.add((
+        100,
+        Positioned(
+          left: at.dx - 16 + dx,
+          top: at.dy - 20 - mode.height,
+          child: Opacity(
+            // Once a country is chosen, the others' cards step back.
+            opacity: sel == null ? 1 : 0.4,
+            child: _CountryCard(
+              cc: c,
+              name: app.nameOf(c),
+              stories: L,
+              idx: idx,
+              full: mode == _cardFull,
+              stem: 16 - dx,
+              onTap: () => app.openStory(L[idx].id),
+            ),
+          ),
+        ),
+      ));
+    }
+    _mode.removeWhere((k, _) => !seen.contains(k));
+  }
+
+  double _facing((double, double) p) {
+    const r = math.pi / 180;
+    final (lat, lng) = p;
+    final (clat, clng) = _centre;
+    return math.cos(lat * r) * math.cos(clat * r) * math.cos((lng - clng) * r) + math.sin(lat * r) * math.sin(clat * r);
+  }
+
+  /// The open headline: its city, and (on the mind map) its links placed on the map.
+  void _buildLinks(AppState app, List<_Line> lines, List<(int, Widget)> marks) {
+    final s = app.story!;
+    final city = _px['city'];
+    final sc = sentColor(s.sent);
+    if (city != null) {
+      marks.add((150, _at(city, _Pin(color: sc, size: 14, selected: true, ping: _ping, label: s.city, onTap: null))));
+    }
+    if (app.lens != Lens.map) return;
+    final g = app.geo;
+    if (g == null) return;
+    final w = _size.width, h = _size.height;
+    // Card scale: 2× per zoom level above the reference zoom, times the item's own size.
+    final kz = math.pow(2, _zoom - refZoom).toDouble();
+    final f = g.focus;
+    final lsel = app.lsel;
+    bool fam(GeoItem it) {
+      final n = it.n;
+      if (lsel != null && it.kind == GeoKind.card) return n.id == lsel || n == f;
+      return n == f || n.parent == f || it.kind != GeoKind.card;
+    }
+
+    final at = <String, (Offset, double)>{};
+    for (final it in g.items) {
+      final p = _px['g:${it.key}'];
+      if (p == null || p.dx < -260 || p.dx > w + 260 || p.dy < -260 || p.dy > h + 260) continue;
+      final k = math.min(1.3, it.u * kz);
+      at[it.key] = (p, k);
+    }
+    // stem from the city to the headline card
+    final rp = at[g.items.first.key];
+    if (city != null && rp != null) lines.add(_Line.straight(city, rp.$1, sc, 1.6));
+
+    for (final it in g.items) {
+      final pk = at[it.key];
+      if (pk == null) continue;
+      final (p, k) = pk;
+      final dot = k < 0.6;
+      final n = it.n;
+      final on = fam(it);
+      if (it.kind == GeoKind.card && it.parent != null) {
+        final a = at[it.parent!.key];
+        if (a != null) {
+          lines.add(_Line.curve(a.$1, p, it.side!.color, 1.2 + math.min(1.4, math.log(n.weight + 1) / math.ln10 * 0.45), on ? 0.95 : 0.35));
+        }
+      }
+      if (dot && it.kind != GeoKind.card) continue;
+      final z = switch (it.kind) {
+        GeoKind.pager => 450,
+        GeoKind.card when n.id == lsel => 460,
+        GeoKind.card when n == f => 400,
+        GeoKind.card => on ? 300 : 200,
+        _ => 280,
+      };
+      final scale = it.kind == GeoKind.card && !n.root ? k * n.scale.clamp(0.9, 1.06) : k;
+      final Widget child = switch (it.kind) {
+        GeoKind.card when dot => _LinkDot(n: n, root: n.root, color: n.root ? sc : n.color, onTap: () => app.tapLink(n.id)),
+        GeoKind.card => _LinkCard(
+          n: n,
+          s: s,
+          voices: n.root ? 0 : app.clipsOn(n).length,
+          focus: n == f || n.id == lsel,
+          flash: n.id == app.flash,
+          onTap: () => app.tapLink(n.id),
+        ),
+        GeoKind.label => _Chip.label(it.side!, it.count),
+        GeoKind.empty => _EmptyLink(side: it.side!, more: it.more, onTap: () => app.attachOpen(it.side)),
+        GeoKind.pager => _Pager(page: it.page, pages: it.pages, onPrev: () => app.nextPage(n.id, -1), onNext: () => app.nextPage(n.id, 1)),
+        GeoKind.voices => _Chip.voices(it.count, () => app.showVoices(n.id)),
+      };
+      marks.add((
+        z,
+        Positioned(
+          key: ValueKey(it.key),
+          left: p.dx,
+          top: p.dy,
+          child: FractionalTranslation(
+            translation: const Offset(-0.5, -0.5),
+            child: Opacity(
+              opacity: on || dot ? 1 : 0.4,
+              child: dot ? child : Transform.scale(scale: scale, child: child),
+            ),
+          ),
+        ),
+      ));
+    }
+  }
+
+  Widget _at(Offset o, Widget child) => Positioned(
+    left: o.dx,
+    top: o.dy,
+    child: FractionalTranslation(translation: const Offset(-0.5, -0.5), child: child),
+  );
+}
+
+/* ---------------- lines ---------------- */
+
+class _Line {
+  _Line.straight(this.a, this.b, this.color, this.width) : curve = false, opacity = 1;
+  _Line.curve(this.a, this.b, this.color, this.width, this.opacity) : curve = true;
+  final Offset a, b;
+  final Color color;
+  final double width, opacity;
+  final bool curve;
+}
+
+class _LinesPainter extends CustomPainter {
+  _LinesPainter(this.lines);
+  final List<_Line> lines;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final l in lines) {
+      final paint = Paint()
+        ..color = l.color.withValues(alpha: l.opacity)
+        ..strokeWidth = l.width
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round;
+      final path = Path()..moveTo(l.a.dx, l.a.dy);
+      if (l.curve) {
+        final m = (l.a.dx + l.b.dx) / 2;
+        path.cubicTo(m, l.a.dy, m, l.b.dy, l.b.dx, l.b.dy);
+      } else {
+        path.lineTo(l.b.dx, l.b.dy);
+      }
+      // a dark halo keeps the line readable over bright imagery
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = const Color(0x5506111B)
+          ..strokeWidth = l.width + 3
+          ..style = PaintingStyle.stroke,
+      );
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LinesPainter o) => true;
+}
+
+/* ---------------- pins ---------------- */
+
+class _Pin extends StatelessWidget {
+  const _Pin({required this.color, required this.size, required this.selected, required this.ping, required this.label, required this.onTap});
+  final Color color;
+  final double size;
+  final bool selected;
+  final Animation<double> ping;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: onTap != null,
+    label: label,
+    child: GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            _Ping(ping: ping, color: color, size: size),
+            Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 3),
+                boxShadow: [
+                  if (selected) BoxShadow(color: color, spreadRadius: 2),
+                  BoxShadow(color: color.withValues(alpha: 0.8), blurRadius: selected ? 24 : 16, spreadRadius: selected ? 6 : 2),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _Ping extends StatelessWidget {
+  const _Ping({required this.ping, required this.color, required this.size});
+  final Animation<double> ping;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return const SizedBox.shrink();
+    return AnimatedBuilder(
+      animation: ping,
+      builder: (_, _) {
+        final t = ping.value;
+        final d = (size + 12) * (0.6 + 1.5 * t);
+        return Container(
+          width: d,
+          height: d,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: color.withValues(alpha: 0.8 * (1 - t)), width: 1.5),
+          ),
         );
       },
     );
   }
 }
 
-class _PinCard extends StatelessWidget {
-  const _PinCard({required this.s, required this.selected});
+class _Cluster extends StatelessWidget {
+  const _Cluster({required this.n, required this.color, required this.ping, required this.label, required this.onTap});
+  final int n;
+  final Color color;
+  final Animation<double> ping;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: label,
+    child: GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 48,
+        height: 48,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            _Ping(ping: ping, color: color, size: 26),
+            Container(
+              width: 26,
+              height: 26,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 3),
+                boxShadow: [BoxShadow(color: color.withValues(alpha: 0.8), blurRadius: 22, spreadRadius: 4)],
+              ),
+              child: Text(
+                '$n',
+                style: mono(12, w: FontWeight.w800, c: Colors.white, ls: 0),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/* ---------------- country cards ---------------- */
+
+class _CountryCard extends StatelessWidget {
+  const _CountryCard({
+    required this.cc,
+    required this.name,
+    required this.stories,
+    required this.idx,
+    required this.full,
+    required this.stem,
+    required this.onTap,
+  });
+  final String cc, name;
+  final List<Story> stories;
+  final int idx;
+  final bool full;
+  final double stem;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = stories[idx];
+    final c = sentColor(s.sent);
+    final size = full ? _cardFull : _cardSm;
+    return Semantics(
+      button: true,
+      label: '$name, ${idx + 1} of ${stories.length}: ${s.title}. Open story',
+      child: GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: size.width,
+          height: size.height + 13,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                left: stem,
+                top: size.height,
+                child: Container(
+                  width: 2,
+                  height: 13,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c, c.withValues(alpha: 0)]),
+                  ),
+                ),
+              ),
+              Container(
+                width: size.width,
+                height: size.height,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  color: full ? null : const Color(0xE0080E14),
+                  gradient: full
+                      ? LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color.lerp(c, Colors.white, 0.3)!, Color.lerp(c, const Color(0xFF0E1B26), 0.25)!],
+                        )
+                      : null,
+                  boxShadow: const [BoxShadow(color: Color(0x8C000000), blurRadius: 30, offset: Offset(0, 14), spreadRadius: -10)],
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                ),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 350),
+                  child: KeyedSubtree(key: ValueKey('${s.id}$full'), child: full ? _full(s, c) : _small(s)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _full(Story s, Color c) => Stack(
+    fit: StackFit.expand,
+    children: [
+      if (s.imageUrl != null) _Photo(s.imageUrl!),
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x80000000), Color(0x00000000), Color(0x1A000000), Color(0xE605080C)],
+            stops: [0, 0.36, 0.48, 1],
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(4)),
+                  child: Text(
+                    s.cat.toUpperCase(),
+                    style: mono(8.5, w: FontWeight.w700, c: Colors.white, ls: 0.1),
+                  ),
+                ),
+                const Spacer(),
+                if (stories.length > 1) _dots(),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(color: const Color(0x73000000), borderRadius: BorderRadius.circular(4)),
+                  child: Text(
+                    fmtS(s.sent),
+                    style: mono(8.5, w: FontWeight.w700, c: Colors.white, ls: 0),
+                  ),
+                ),
+              ],
+            ),
+            const Spacer(),
+            Text(
+              '${s.city}, ${s.cc}'.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: mono(8, c: Colors.white70, ls: 0.1),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              s.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: display(12.5, c: Colors.white, h: 1.18).copyWith(shadows: const [Shadow(color: Color(0x99000000), blurRadius: 8)]),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  Widget _small(Story s) => Padding(
+    padding: const EdgeInsets.fromLTRB(5, 5, 9, 5),
+    child: Row(
+      children: [
+        _Thumb(s, 42),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${name.toUpperCase()} · ${idx + 1}/${stories.length}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: mono(8, c: Colors.white70, ls: 0.1),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                s.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: display(11, c: Colors.white, h: 1.18),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _dots() => Row(
+    children: [
+      for (var i = 0; i < stories.length; i++)
+        Container(
+          margin: const EdgeInsets.only(left: 3),
+          width: i == idx ? 12 : 5,
+          height: 5,
+          decoration: BoxDecoration(color: i == idx ? Colors.white : Colors.white54, borderRadius: BorderRadius.circular(3)),
+        ),
+    ],
+  );
+}
+
+class _Photo extends StatelessWidget {
+  const _Photo(this.url);
+  final String url;
+  @override
+  Widget build(BuildContext context) => Image.network(url, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink());
+}
+
+/// Story thumbnail: its lead image, or a mood-coloured tile.
+class _Thumb extends StatelessWidget {
+  const _Thumb(this.s, this.d);
   final Story s;
-  final bool selected;
+  final double d;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = sentColor(s.sent);
+    return Container(
+      width: d,
+      height: d,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color.lerp(c, Colors.white, 0.3)!, Color.lerp(c, const Color(0xFF0E1B26), 0.3)!],
+        ),
+      ),
+      child: s.imageUrl == null ? null : _Photo(s.imageUrl!),
+    );
+  }
+}
+
+/// A headline popped out around its country's pin.
+class _HeadlineCard extends StatelessWidget {
+  const _HeadlineCard({required this.s, required this.onTap});
+  final Story s;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
     final c = sentColor(s.sent);
-    final app = AppScope.of(context);
-    return SizedBox(
-      width: _popW,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          GestureDetector(
-            onTap: () => app.onPin(s.id),
-            child: Semantics(
-              button: true,
-              label: '${s.city}: ${s.title}',
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-                decoration: BoxDecoration(
-                  color: p.dark ? const Color(0xE60A1A28) : const Color(0xEBFFFFFF),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: selected ? c : p.glassLine),
-                  boxShadow: p.shadow,
-                ),
+    return Semantics(
+      button: true,
+      label: 'Open headline: ${s.title}',
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: _tcW,
+          height: _tcH,
+          padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
+          decoration: BoxDecoration(
+            color: p.dark ? const Color(0xF00A1A28) : const Color(0xF5FFFFFF),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: c.withValues(alpha: 0.55), width: 1.5),
+            boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 26, offset: Offset(0, 12), spreadRadius: -12)],
+          ),
+          child: Row(
+            children: [
+              _Thumb(s, 32),
+              const SizedBox(width: 7),
+              Expanded(
                 child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${s.cc} · ${s.city}'.toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: mono(9.5, c: p.muted, ls: 0.06),
-                          ),
-                        ),
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(color: c, shape: BoxShape.circle),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          fmtS(s.sent),
-                          style: mono(9.5, w: FontWeight.w700, c: p.fg, ls: 0),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
                     Text(
                       s.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: body(12.5, w: FontWeight.w700, h: 1.25),
+                      style: body(10.5, w: FontWeight.w700, h: 1.22),
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Dot(c, size: 7),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            '${moodWord(s.sent)} ${fmtS(s.sent)} · ${s.city}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: body(8.5, c: p.muted),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fades and lifts a mark in when it first appears.
+class _PopIn extends StatelessWidget {
+  const _PopIn({super.key, required this.child, this.delay = 0});
+  final Widget child;
+  final int delay;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: Duration(milliseconds: 350 + delay),
+    curve: Interval(delay / (350 + delay), 1, curve: Curves.easeOutBack),
+    builder: (_, v, c) => Opacity(
+      opacity: v.clamp(0, 1),
+      child: Transform.translate(
+        offset: Offset(0, 6 * (1 - v)),
+        child: Transform.scale(scale: 0.9 + 0.1 * v, child: c),
+      ),
+    ),
+    child: child,
+  );
+}
+
+/* ---------------- links on the map ---------------- */
+
+class _KindTag extends StatelessWidget {
+  const _KindTag(this.kind);
+  final Kind kind;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+      decoration: BoxDecoration(color: p.fg, borderRadius: BorderRadius.circular(4)),
+      child: Text(
+        kind.word.toUpperCase(),
+        style: mono(7.5, w: FontWeight.w700, c: p.bgSolid, ls: 0.06),
+      ),
+    );
+  }
+}
+
+/// The top mark as a coloured chip: "Trustworthy 62%", or "No votes yet".
+class MarkChip extends StatelessWidget {
+  const MarkChip(this.n, {super.key, this.small = false});
+  final LinkNode n;
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = n.top;
+    return Container(
+      height: small ? 15 : 17,
+      padding: EdgeInsets.symmetric(horizontal: small ? 5 : 6),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: t?.color ?? noVoteColor, borderRadius: BorderRadius.circular(9)),
+      child: Text(
+        t == null ? 'No votes yet' : '${t == Mark.rec ? '★ ' : ''}${t.word} ${n.topPct}%',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: body(small ? 8.5 : 9.5, w: FontWeight.w800, c: Colors.white),
+      ),
+    );
+  }
+}
+
+class _LinkCard extends StatelessWidget {
+  const _LinkCard({required this.n, required this.s, required this.voices, required this.focus, required this.flash, required this.onTap});
+  final LinkNode n;
+  final Story s;
+  final int voices;
+  final bool focus, flash;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final k = n.root ? sentColor(s.sent) : n.color;
+    final lie = !n.root && n.top == Mark.lie;
+    final bg = n.root
+        ? (p.dark ? const Color(0xF20A1A28) : const Color(0xF2FFFFFF))
+        : Color.alphaBlend(k.withValues(alpha: 0.17), p.dark ? const Color(0xFF0E1F2C) : Colors.white);
+    final glow = focus || flash;
+    final card = Container(
+      width: n.root ? 122 : cardW,
+      padding: EdgeInsets.fromLTRB(n.root ? 9 : 8, n.root ? 8 : 6, n.root ? 9 : 8, n.root ? 8 : 6),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        border: n.root ? Border.all(color: k.withValues(alpha: 0.55), width: 1.5) : Border(top: BorderSide(color: k, width: 4)),
+        boxShadow: [
+          if (glow) BoxShadow(color: k, spreadRadius: 2.5),
+          if (glow) BoxShadow(color: k.withValues(alpha: 0.6), blurRadius: 24, spreadRadius: 4),
+          const BoxShadow(color: Color(0xA6000000), blurRadius: 26, offset: Offset(0, 12), spreadRadius: -12),
+        ],
+      ),
+      foregroundDecoration: lie
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              image: const DecorationImage(image: _HatchImage(), repeat: ImageRepeat.repeat),
+            )
+          : null,
+      child: n.root ? _root(p, k) : _link(p),
+    );
+    return Semantics(
+      button: true,
+      label: n.root ? 'Headline: ${s.title}' : '${n.kind.word}, ${n.outlet}, ${n.side == Side.support ? 'supports' : 'against'}: ${n.title}. Open',
+      child: GestureDetector(onTap: onTap, child: card),
+    );
+  }
+
+  Widget _root(Pal p, Color k) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (s.imageUrl != null) ...[
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(height: 52, width: double.infinity, child: _Photo(s.imageUrl!)),
+        ),
+        const SizedBox(height: 4),
+      ],
+      Text(
+        'HEADLINE · ${s.city.toUpperCase()}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: mono(8, c: p.acc, ls: 0.06),
+      ),
+      const SizedBox(height: 2),
+      Text(
+        s.title,
+        maxLines: 4,
+        overflow: TextOverflow.ellipsis,
+        style: body(11.5, w: FontWeight.w700, h: 1.22),
+      ),
+      const SizedBox(height: 3),
+      Row(
+        children: [
+          Dot(k, size: 7),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text('${moodWord(s.sent)} ${fmtS(s.sent)}', style: body(9, c: p.muted)),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  Widget _link(Pal p) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Row(
+        children: [
+          _KindTag(n.kind),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              n.outlet,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: body(8.5, w: FontWeight.w700, c: p.muted),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.only(left: 15),
-            child: Container(
-              width: 1.5,
-              height: 14,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c, c.withValues(alpha: 0)]),
+          Text(
+            n.side.word,
+            style: body(8, w: FontWeight.w800, c: n.side.color),
+          ),
+        ],
+      ),
+      const SizedBox(height: 3),
+      Text(
+        n.title,
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: body(10.5, w: FontWeight.w700, h: 1.22),
+      ),
+      const SizedBox(height: 4),
+      MarkChip(n, small: true),
+      if (n.kids.isNotEmpty || voices > 0) ...[
+        const SizedBox(height: 3),
+        Row(
+          children: [
+            if (n.kids.isNotEmpty) ...[
+              Icn(Ic.link, s: 10, w: 2.2, color: p.muted),
+              const SizedBox(width: 2),
+              Text(
+                '${n.kids.length}',
+                style: body(9, w: FontWeight.w700, c: p.muted),
               ),
+              const SizedBox(width: 6),
+            ],
+            if (voices > 0) ...[
+              Icn(Ic.mic, s: 10, w: 2.2, color: p.muted),
+              const SizedBox(width: 2),
+              Text(
+                '$voices',
+                style: body(9, w: FontWeight.w700, c: p.muted),
+              ),
+            ],
+          ],
+        ),
+      ],
+    ],
+  );
+}
+
+/// Diagonal red hatching on a link most people marked as a lie.
+class _HatchImage extends ImageProvider<_HatchImage> {
+  const _HatchImage();
+  @override
+  Future<_HatchImage> obtainKey(ImageConfiguration configuration) => Future.value(this);
+  @override
+  ImageStreamCompleter loadImage(_HatchImage key, ImageDecoderCallback decode) => OneFrameImageStreamCompleter(_draw());
+
+  static Future<ImageInfo> _draw() async {
+    final rec = PictureRecorder();
+    final c = Canvas(rec);
+    final paint = Paint()
+      ..color = const Color(0x21E8553A)
+      ..strokeWidth = 6;
+    for (var i = -12.0; i < 24; i += 12) {
+      c.drawLine(Offset(i, 12), Offset(i + 12, 0), paint);
+    }
+    final img = await rec.endRecording().toImage(12, 12);
+    return ImageInfo(image: img);
+  }
+
+  @override
+  bool operator ==(Object other) => other is _HatchImage;
+  @override
+  int get hashCode => 7;
+}
+
+class _LinkDot extends StatelessWidget {
+  const _LinkDot({required this.n, required this.root, required this.color, required this.onTap});
+  final LinkNode n;
+  final bool root;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: root ? 'Headline' : '${n.outlet}: ${n.title}',
+    child: GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Container(
+          width: 14,
+          height: 14,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 2),
+            boxShadow: [BoxShadow(color: color, blurRadius: 12, spreadRadius: 2)],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip.label(Side this.side, this.count) : onTap = null, voices = false;
+  const _Chip.voices(this.count, this.onTap) : side = null, voices = true;
+  final Side? side;
+  final int count;
+  final bool voices;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = voices ? const Color(0xFF0E1B26) : side!.color;
+    final against = side == Side.against;
+    final chip = Container(
+      height: 24,
+      padding: const EdgeInsets.symmetric(horizontal: 9),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 18, offset: Offset(0, 8), spreadRadius: -8)],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: voices
+            ? [
+                Icn(Ic.mic, s: 12, w: 2.2, color: Colors.white),
+                const SizedBox(width: 4),
+                Text(
+                  '$count voice${count == 1 ? '' : 's'}',
+                  style: body(10, w: FontWeight.w800, c: Colors.white),
+                ),
+              ]
+            : [
+                if (against) ...[Icn(Ic.back, s: 12, w: 2.6, color: Colors.white), const SizedBox(width: 3)],
+                Text(
+                  '${side!.word.toUpperCase()} · $count',
+                  style: mono(9.5, w: FontWeight.w700, c: Colors.white, ls: 0.06),
+                ),
+                if (!against) ...[const SizedBox(width: 3), Icn(Ic.chev, s: 12, w: 2.6, color: Colors.white)],
+              ],
+      ),
+    );
+    if (onTap == null) return chip;
+    return Semantics(
+      button: true,
+      label: '$count voices on this link',
+      child: GestureDetector(onTap: onTap, child: chip),
+    );
+  }
+}
+
+class _EmptyLink extends StatelessWidget {
+  const _EmptyLink({required this.side, required this.more, required this.onTap});
+  final Side side;
+  final bool more;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final word = side == Side.support ? 'supports' : 'is against';
+    final text = more ? 'No more ${side.word.toLowerCase()} links on this page. Add one' : 'Link a source that $word this';
+    return Semantics(
+      button: true,
+      label: text,
+      child: GestureDetector(
+        onTap: onTap,
+        child: CustomPaint(
+          painter: DashedBorder(p.muted.withValues(alpha: 0.7), 12),
+          child: Container(
+            width: cardW,
+            constraints: const BoxConstraints(minHeight: 58),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: p.dark ? const Color(0xCC0A1A28) : const Color(0xCCFFFFFF), borderRadius: BorderRadius.circular(12)),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icn(Ic.plus, s: 15, w: 2.2, color: p.acc),
+                const SizedBox(height: 2),
+                Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  style: body(10, w: FontWeight.w700, h: 1.25),
+                ),
+              ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Pager extends StatelessWidget {
+  const _Pager({required this.page, required this.pages, required this.onPrev, required this.onNext});
+  final int page, pages;
+  final VoidCallback onPrev, onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    Widget btn(String t, String label, VoidCallback f) => Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        onTap: f,
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          width: 26,
+          height: 26,
+          child: Center(
+            child: Text(t, style: body(16, w: FontWeight.w800)),
+          ),
+        ),
+      ),
+    );
+    return Container(
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      decoration: BoxDecoration(
+        color: p.dark ? const Color(0xF20A1A28) : const Color(0xF7FFFFFF),
+        borderRadius: BorderRadius.circular(15),
+        boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 18, offset: Offset(0, 8), spreadRadius: -8)],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          btn('‹', 'Previous batch of links', onPrev),
+          if (pages <= 6)
+            for (var i = 0; i < pages; i++)
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 2),
+                width: i == page ? 12 : 5,
+                height: 5,
+                decoration: BoxDecoration(color: i == page ? p.fg : p.soft2, borderRadius: BorderRadius.circular(3)),
+              ),
+          const SizedBox(width: 4),
+          Text('${page + 1}/$pages', style: mono(9.5, w: FontWeight.w700, ls: 0)),
+          btn('›', 'Next batch of links', onNext),
         ],
       ),
     );
