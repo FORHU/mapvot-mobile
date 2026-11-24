@@ -31,6 +31,15 @@ flutter analyze
 flutter test        # renders every state at 390×844 and 360×640, light and dark (fails on any overflow), plus the link logic
 ```
 
+## Logo and app icons
+
+The logo SVGs are in `assets/brand/`. After changing them, rebuild the Android and iOS icons and splash images:
+
+```sh
+flutter test tool/brand_icons.dart   # renders every PNG with Flutter's SVG renderer
+python tool/strip_alpha.py           # iOS icons must have no alpha (needs Pillow)
+```
+
 ## Code map
 
 | Path | What it does |
