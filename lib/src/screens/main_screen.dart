@@ -3,6 +3,7 @@
 // dock at the bottom carries what you can do with the open headline or link.
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_state.dart';
@@ -120,6 +121,8 @@ class _Welcome extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          const Logo(),
+          const SizedBox(height: 14),
           Text(
             'GLOBAL SENTIMENT OBSERVATORY',
             style: mono(10.5, w: FontWeight.w700, c: p.acc, ls: 0.1),
@@ -194,6 +197,46 @@ class _Welcome extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Btn('Start with ${app.nameOf(app.home)}', onTap: app.start, icon: Ic.chev, iconRight: true, height: 54),
+        ],
+      ),
+    );
+  }
+}
+
+/// The MapVot logo: the pin mark and "Map" + "Vot", with "Vot" in lime on dark and
+/// deep teal on light (the theme accent), as the logo kit asks.
+class Logo extends StatelessWidget {
+  const Logo({super.key, this.size = 26});
+
+  /// Wordmark size; the pin is about 1.25× its cap height.
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Semantics(
+      label: 'MapVot',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SvgPicture.asset('assets/brand/mapvot-mark.svg', height: size * 1.15),
+          SizedBox(width: size * 0.3),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: 'Map',
+                  style: TextStyle(color: p.fg),
+                ),
+                TextSpan(
+                  text: 'Vot',
+                  style: TextStyle(color: p.acc),
+                ),
+              ],
+            ),
+            style: display(size, w: FontWeight.w800, h: 1).copyWith(letterSpacing: -0.035 * size),
+          ),
         ],
       ),
     );
