@@ -50,17 +50,20 @@ class Shell extends StatelessWidget {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 440),
-                      child: Stack(
-                        children: [
-                          const Positioned.fill(child: MainScreen()),
-                          if (app.toastMsg != null)
-                            Positioned(
-                              top: MediaQuery.paddingOf(context).top + 64,
-                              left: 16,
-                              right: 16,
-                              child: IgnorePointer(child: Center(child: ToastView(app.toastMsg!))),
-                            ),
-                        ],
+                      // All glass panels share one backdrop blur instead of one each.
+                      child: BackdropGroup(
+                        child: Stack(
+                          children: [
+                            const Positioned.fill(child: MainScreen()),
+                            if (app.toastMsg != null)
+                              Positioned(
+                                top: MediaQuery.paddingOf(context).top + 64,
+                                left: 16,
+                                right: 16,
+                                child: IgnorePointer(child: Center(child: ToastView(app.toastMsg!))),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

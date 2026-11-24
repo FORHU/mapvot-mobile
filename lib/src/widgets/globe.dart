@@ -45,7 +45,7 @@ class GlobeView extends StatefulWidget {
   State<GlobeView> createState() => _GlobeViewState();
 }
 
-class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMixin implements GlobeHandle {
+class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
   MapboxMap? _map;
   bool _ready = false;
   bool _interacted = false;
@@ -54,15 +54,6 @@ class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMix
   Timer? _spin, _tapT;
   ViewportState? _viewport;
   StreamSubscription<Object?>? _panSub;
-  late final AnimationController _ping;
-
-  @override
-  void initState() {
-    super.initState();
-    _ping = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
-    // Pins only exist on a real map (tests and token-less builds show a placeholder).
-    if (mapboxToken.isNotEmpty) _ping.repeat();
-  }
 
   // Camera, kept from the last camera event.
   double _zoom = 1;
@@ -72,6 +63,9 @@ class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMix
   // Screen positions of everything pinned to the map, from the last projection.
   Map<String, Offset> _px = {};
   bool _busy = false, _again = false;
+
+  /// What was last projected, so a rebuild only re-projects when the pinned points change.
+  String _sig = '';
   bool? _sDark;
 
   /// Card size each country's card had last frame, so cards don't flip size mid-move.
@@ -90,7 +84,6 @@ class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMix
     _spin?.cancel();
     _tapT?.cancel();
     _panSub?.cancel();
-    _ping.dispose();
     if (_app.globe == this) _app.globe = null;
     super.dispose();
   }
@@ -250,6 +243,17 @@ class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMix
     return out;
   }
 
+  String _signature() {
+    final b = StringBuffer();
+    _points().forEach(
+      (k, v) => b
+        ..write(k)
+        ..write(v.$1.toStringAsFixed(4))
+        ..write(v.$2.toStringAsFixed(4)),
+    );
+    return b.toString();
+  }
+
   /// Projects the points; at most one projection round-trip in flight at a time.
   void _schedule() {
     if (_busy) {
@@ -270,6 +274,7 @@ class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMix
     final map = _map;
     if (map == null || !_ready || !mounted) return;
     final pts = _points();
+    _sig = _signature();
     if (pts.isEmpty) {
       if (_px.isNotEmpty) setState(() => _px = {});
       return;
@@ -288,7 +293,9 @@ class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMix
       if (f < 0.12) continue;
       out[keys[i]] = Offset(res[i].x, res[i].y);
     }
-    setState(() => _px = out);
+    // Redraw only if something moved by at least half a pixel, or appeared or vanished.
+    final moved = out.length != _px.length || out.entries.any((e) => _px[e.key] == null || (_px[e.key]! - e.value).distanceSquared > 0.25);
+    if (moved) setState(() => _px = out);
   }
 
   /* ---------------- build ---------------- */
@@ -297,9 +304,12 @@ class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMix
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     // Rebuilds on every app change; re-project whatever moved after this frame.
+    // A rebuild re-projects only when what's pinned to the map changed (a new country,
+    // headline, page or link); camera moves re-project from _onCamera. Re-projecting on every
+    // rebuild made a loop: projection → setState → rebuild → projection.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _syncStyle();
-      _schedule();
+      if (_signature() != _sig) _schedule();
     });
 
     if (mapboxToken.isEmpty) {
@@ -397,7 +407,6 @@ class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMix
               color: sentColor(lead.sent),
               size: c == sel ? 20 : size,
               selected: c == sel,
-              ping: _ping,
               label: '${app.nameOf(c)}: ${app.ofCountry(c).length} issues. Show them',
               onTap: () => app.pickCountry(c),
             ),
@@ -418,7 +427,6 @@ class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMix
             _Cluster(
               n: m.length,
               color: sentColor(app.ofCountry(m.first.$1).first.sent),
-              ping: _ping,
               label: '${m.length} countries here: ${m.map((x) => app.nameOf(x.$1)).join(', ')}. Zoom in',
               onTap: () => app.zoomCluster(la / m.length, ln / m.length),
             ),
@@ -527,7 +535,7 @@ class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMix
     final city = _px['city'];
     final sc = sentColor(s.sent);
     if (city != null) {
-      marks.add((150, _at(city, _Pin(color: sc, size: 14, selected: true, ping: _ping, label: s.city, onTap: null))));
+      marks.add((150, _at(city, _Pin(color: sc, size: 14, selected: true, label: s.city, onTap: null))));
     }
     if (app.lens != Lens.map) return;
     final g = app.geo;
@@ -601,7 +609,10 @@ class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMix
             translation: const Offset(-0.5, -0.5),
             child: Opacity(
               opacity: on || dot ? 1 : 0.4,
-              child: dot ? child : Transform.scale(scale: scale, child: child),
+              // Painted once and reused while the map moves; only its position changes.
+              child: RepaintBoundary(
+                child: dot ? child : Transform.scale(scale: scale, child: child),
+              ),
             ),
           ),
         ),
@@ -612,7 +623,10 @@ class _GlobeViewState extends State<GlobeView> with SingleTickerProviderStateMix
   Widget _at(Offset o, Widget child) => Positioned(
     left: o.dx,
     top: o.dy,
-    child: FractionalTranslation(translation: const Offset(-0.5, -0.5), child: child),
+    child: FractionalTranslation(
+      translation: const Offset(-0.5, -0.5),
+      child: RepaintBoundary(child: child),
+    ),
   );
 }
 
@@ -665,11 +679,10 @@ class _LinesPainter extends CustomPainter {
 /* ---------------- pins ---------------- */
 
 class _Pin extends StatelessWidget {
-  const _Pin({required this.color, required this.size, required this.selected, required this.ping, required this.label, required this.onTap});
+  const _Pin({required this.color, required this.size, required this.selected, required this.label, required this.onTap});
   final Color color;
   final double size;
   final bool selected;
-  final Animation<double> ping;
   final String label;
   final VoidCallback? onTap;
 
@@ -686,7 +699,6 @@ class _Pin extends StatelessWidget {
         child: Stack(
           alignment: Alignment.center,
           children: [
-            _Ping(ping: ping, color: color, size: size),
             Container(
               width: size,
               height: size,
@@ -707,38 +719,10 @@ class _Pin extends StatelessWidget {
   );
 }
 
-class _Ping extends StatelessWidget {
-  const _Ping({required this.ping, required this.color, required this.size});
-  final Animation<double> ping;
-  final Color color;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return const SizedBox.shrink();
-    return AnimatedBuilder(
-      animation: ping,
-      builder: (_, _) {
-        final t = ping.value;
-        final d = (size + 12) * (0.6 + 1.5 * t);
-        return Container(
-          width: d,
-          height: d,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: color.withValues(alpha: 0.8 * (1 - t)), width: 1.5),
-          ),
-        );
-      },
-    );
-  }
-}
-
 class _Cluster extends StatelessWidget {
-  const _Cluster({required this.n, required this.color, required this.ping, required this.label, required this.onTap});
+  const _Cluster({required this.n, required this.color, required this.label, required this.onTap});
   final int n;
   final Color color;
-  final Animation<double> ping;
   final String label;
   final VoidCallback onTap;
 
@@ -755,7 +739,6 @@ class _Cluster extends StatelessWidget {
         child: Stack(
           alignment: Alignment.center,
           children: [
-            _Ping(ping: ping, color: color, size: 26),
             Container(
               width: 26,
               height: 26,
@@ -802,7 +785,7 @@ class _CountryCard extends StatelessWidget {
     final s = stories[idx];
     final c = sentColor(s.sent);
     final size = full ? _cardFull : _cardSm;
-    return Semantics(
+    final card = Semantics(
       button: true,
       label: '$name, ${idx + 1} of ${stories.length}: ${s.title}. Open story',
       child: GestureDetector(
@@ -851,6 +834,8 @@ class _CountryCard extends StatelessWidget {
         ),
       ),
     );
+    // Painted once and reused while the map moves.
+    return RepaintBoundary(child: card);
   }
 
   Widget _full(Story s, Color c) => Stack(
@@ -1002,55 +987,57 @@ class _HeadlineCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.p;
     final c = sentColor(s.sent);
-    return Semantics(
-      button: true,
-      label: 'Open headline: ${s.title}',
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: _tcW,
-          height: _tcH,
-          padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
-          decoration: BoxDecoration(
-            color: p.dark ? const Color(0xF00A1A28) : const Color(0xF5FFFFFF),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: c.withValues(alpha: 0.55), width: 1.5),
-            boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 26, offset: Offset(0, 12), spreadRadius: -12)],
-          ),
-          child: Row(
-            children: [
-              _Thumb(s, 32),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      s.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: body(10.5, w: FontWeight.w700, h: 1.22),
-                    ),
-                    const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Dot(c, size: 7),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            '${moodWord(s.sent)} ${fmtS(s.sent)} · ${s.city}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: body(8.5, c: p.muted),
+    return RepaintBoundary(
+      child: Semantics(
+        button: true,
+        label: 'Open headline: ${s.title}',
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: _tcW,
+            height: _tcH,
+            padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
+            decoration: BoxDecoration(
+              color: p.dark ? const Color(0xF00A1A28) : const Color(0xF5FFFFFF),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: c.withValues(alpha: 0.55), width: 1.5),
+              boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 26, offset: Offset(0, 12), spreadRadius: -12)],
+            ),
+            child: Row(
+              children: [
+                _Thumb(s, 32),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: body(10.5, w: FontWeight.w700, h: 1.22),
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          Dot(c, size: 7),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              '${moodWord(s.sent)} ${fmtS(s.sent)} · ${s.city}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: body(8.5, c: p.muted),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
