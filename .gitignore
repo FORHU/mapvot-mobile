@@ -46,3 +46,10 @@ app.*.map.json
 
 # Local build settings (Mapbox token etc.)
 env.json
+
+# Gradle output
+/android/build/
+
+# Play service-account keys
+*service-account*.json
+play-*.json

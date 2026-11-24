@@ -24,6 +24,37 @@ flutter run --dart-define-from-file=env.json
 
 **iOS:** Mapbox needs iOS 14 or later. After the first `flutter build ios` generates `ios/Podfile`, set `platform :ios, '14.0'` in it.
 
+## Release (Play Store)
+
+1. Create the upload keystore once, keep it out of the repo, and back it up (losing it means no more updates):
+   ```sh
+   keytool -genkey -v -keystore ~/mapvot-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+   ```
+2. `cp android/key.properties.example android/key.properties` and fill in the passwords and keystore path. `key.properties` is git-ignored.
+3. Bump the build number after `+` in `pubspec.yaml` `version:` for every upload.
+4. Build the bundle with production settings in `env.json` (check `MAPVOT_API_URL`):
+   ```sh
+   flutter build appbundle --release --dart-define-from-file=env.json
+   ```
+5. Upload `build/app/outputs/bundle/release/app-release.aab` in Play Console, with Play App Signing on.
+
+Without `android/key.properties`, release builds are signed with the debug key, so `flutter run --release` still works, but Play rejects the bundle.
+
+### From GitHub Actions
+
+`.github/workflows/release-android.yml` builds the signed bundle and uploads it to Google Play. Push a tag (`git tag v0.1.1 && git push --tags`) for the internal track, or run **Release Android** from the Actions tab and pick a track. The versionCode is `100 + run number`, so it always goes up.
+
+Secrets live in the `play-store` environment:
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | `base64 -i ~/mapvot-upload.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password (same for the key) |
+| `ENV_JSON` | Contents of `env.json` |
+| `PLAY_SERVICE_ACCOUNT_JSON` | Google Cloud service-account key with "Release apps to testing tracks" in Play Console |
+
+`.github/workflows/ci.yml` runs `flutter analyze` and `flutter test` on every pull request and push to `main`.
+
 ## Checks
 
 ```sh
