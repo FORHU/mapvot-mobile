@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/widgets.dart';
@@ -119,13 +120,18 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   String vf = 'all';
   final List<Voice> _myVoices = [];
   List<Voice> _sample = const [];
+  // Public clips from mapvot-api; null until the first answer.
+  List<Voice>? _pub;
+
+  /// True while other people's clips are generated samples (API without voice support).
+  bool voicesAreSample = false;
   int _sampleSlot = -1;
   String? playing;
   final Map<String, List<String>> myPicks = {};
   final Map<String, List<Evidence>> evidence = {};
   ToastMsg? toastMsg;
 
-  Timer? _tick, _poll, _toastT, _playT;
+  Timer? _tick, _poll, _voicePoll, _toastT, _playT;
   StreamSubscription<PlayerState>? _playSub;
 
   static const _prefsKey = 'mapvot:prefs';
@@ -159,18 +165,35 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
     });
     _poll = Timer.periodic(const Duration(seconds: 60), (_) => load());
+    _voicePoll = Timer.periodic(const Duration(seconds: 30), (_) => loadVoices());
     _playSub = _player.playerStateStream.listen((s) {
       if (s.processingState == ProcessingState.completed) {
         playing = null;
         notifyListeners();
       }
     });
-    await load();
+    await Future.wait([load(), loadVoices()]);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) load();
+    if (state == AppLifecycleState.resumed) {
+      load();
+      loadVoices();
+    }
+  }
+
+  /// Polls the public clips. Until the API serves them (older deploys), others' clips
+  /// are generated samples, which the UI tags "Sample".
+  Future<void> loadVoices() async {
+    try {
+      final r = await _api.voices();
+      voicesAreSample = !r.supported;
+      _pub = r.supported ? r.voices : null;
+      notifyListeners();
+    } catch (_) {
+      // offline or a blip: keep the last list
+    }
   }
 
   Future<void> load() async {
@@ -216,8 +239,13 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Live clips: the viewer's own first, then samples; expired clips drop out.
-  List<Voice> get voices => [..._myVoices, ..._sample].where((v) => v.exp.isAfter(now)).toList();
+  /// Live clips: the viewer's own first, then everyone else's (public, or samples when the
+  /// API has no voices yet); expired clips drop out.
+  List<Voice> get voices {
+    final mine = {for (final v in _myVoices) v.id};
+    final others = voicesAreSample ? _sample : (_pub ?? const <Voice>[]);
+    return [..._myVoices, ...others.where((v) => !mine.contains(v.id))].where((v) => v.exp.isAfter(now)).toList();
+  }
 
   /* ---- preferences ---- */
 
@@ -362,10 +390,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (was == v.id) return;
     playing = v.id;
     notifyListeners();
-    if (v.path != null) {
+    if (v.path != null || v.url != null) {
       _playerUsed = true;
       try {
-        await _player.setFilePath(v.path!);
+        // Our own clip plays from the device rather than re-downloading it.
+        if (v.path != null) {
+          await _player.setFilePath(v.path!);
+        } else {
+          await _player.setUrl(v.url!);
+        }
+        if (playing != v.id) return; // stopped while loading
         await _player.play();
       } catch (_) {
         if (playing == v.id) {
@@ -381,6 +415,33 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
           notifyListeners();
         }
       });
+    }
+  }
+
+  /// Uploads a recorded clip so everyone can hear it for 30 minutes.
+  /// Returns null (after a toast) if it wasn't shared.
+  Future<Voice?> publishVoice(String storyId, String path, int ms, String emotion, List<String> picks) async {
+    try {
+      final bytes = await File(path).readAsBytes();
+      final r = await _api.publishVoice(storyId, bytes, mime: 'audio/mp4', ms: ms, emotion: emotion, country: home, picks: picks, rater: rater);
+      switch (r.status) {
+        case 404:
+          toast("Voice sharing isn't live on the server yet. Only you can hear this clip.", Ic.alert);
+          return null;
+        case 429:
+          toast("You've shared a lot of clips. Try again in a few minutes.", Ic.alert);
+          return null;
+        case 409:
+          toast('This cycle has closed. Voices reopen with the next one.', Ic.clock);
+          return null;
+      }
+      final v = r.voice;
+      if (v == null) throw Exception('HTTP ${r.status}');
+      loadVoices();
+      return v;
+    } catch (_) {
+      toast("Couldn't share your clip. Only you can hear it.", Ic.alert);
+      return null;
     }
   }
 
@@ -424,6 +485,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
     _poll?.cancel();
+    _voicePoll?.cancel();
     _toastT?.cancel();
     _playT?.cancel();
     _playSub?.cancel();

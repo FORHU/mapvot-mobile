@@ -49,6 +49,7 @@ class Voice {
     required this.cap,
     required this.picks,
     this.path,
+    this.url,
     this.mine = false,
   });
 
@@ -67,6 +68,9 @@ class Voice {
 
   /// Local audio file; only set for the viewer's own recording.
   final String? path;
+
+  /// Streamable audio for a public clip from mapvot-api.
+  final String? url;
   final bool mine;
 }
 

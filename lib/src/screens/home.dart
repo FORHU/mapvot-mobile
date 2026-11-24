@@ -773,7 +773,7 @@ class StorySheet extends StatelessWidget {
                     const SizedBox(height: 20),
                     Row(
                       children: [
-                        Expanded(child: Label('Voices · ${vs.length} live', bottom: 0, trailing: const [SampleTag()])),
+                        Expanded(child: Label('Voices · ${vs.length} live', bottom: 0, trailing: [if (app.voicesAreSample) const SampleTag()])),
                         Tap(
                           onTap: () => openVoices(app, s.id),
                           child: Padding(

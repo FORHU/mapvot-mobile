@@ -561,8 +561,7 @@ class VoiceClip extends StatelessWidget {
               Text('0:${pad2(v.dur)}', style: mono(11.5, c: p.muted, ls: 0)),
             ],
           ),
-          const SizedBox(height: 10),
-          Text('“${v.cap}”', style: body(13.5, h: 1.45)),
+          if (v.cap.isNotEmpty) ...[const SizedBox(height: 10), Text('“${v.cap}”', style: body(13.5, h: 1.45))],
           if (!compact) ...[
             const SizedBox(height: 10),
             Wrap(

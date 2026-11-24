@@ -171,7 +171,7 @@ class VoicesScreen extends StatelessWidget {
                 'Voices',
                 trailing: [
                   Text('${list.length} LIVE NOW', style: mono(10.5, c: p.muted)),
-                  const SampleTag(),
+                  if (app.voicesAreSample) const SampleTag(),
                 ],
               ),
               const SizedBox(height: 14),
@@ -304,6 +304,9 @@ class _VoiceFlowState extends State<VoiceFlow> {
   final _lie = TextEditingController();
   final _lieFocus = FocusNode();
   bool _sending = false;
+
+  /// Whether the clip went public (false: kept on this device only).
+  bool _shared = false;
   Recording? _clip;
   DateTime _ttlEnd = DateTime.now();
   late final Recorder _rec = Recorder((r) {
@@ -349,25 +352,40 @@ class _VoiceFlowState extends State<VoiceFlow> {
     setState(() => _sending = true);
     final saved = await app.rate(st.id, _picks, _lie.text.trim());
     if (!mounted) return;
-    setState(() => _sending = false);
     // Not saved: stay on the picks so the reader can retry (rate() already showed why).
-    if (!saved) return;
-    final end = DateTime.now().add(const Duration(minutes: 30));
+    if (!saved) {
+      setState(() => _sending = false);
+      return;
+    }
+    final emotion = _emotionFor(_picks);
+    final clip = _clip;
+    // Real recordings go public; a simulated one (no mic) has nothing to share.
+    final published = clip?.path != null ? await app.publishVoice(st.id, clip!.path!, clip.ms, emotion, _picks) : null;
+    if (!mounted) return;
+    final end = published?.exp ?? DateTime.now().add(const Duration(minutes: 30));
     app.addVoice(
       Voice(
-        id: 'me-${DateTime.now().millisecondsSinceEpoch}',
+        id: published?.id ?? 'me-${DateTime.now().millisecondsSinceEpoch}',
         storyId: st.id,
         cc: app.home,
-        emo: _emotionFor(_picks),
-        dur: math.max(1, ((_clip?.ms ?? maxMs) / 1000).round()),
+        emo: emotion,
+        dur: math.max(1, ((clip?.ms ?? maxMs) / 1000).round()),
         exp: end,
-        cap: _clip?.path != null ? 'Your reaction. Automatic captions arrive with voice upload.' : 'Simulated clip: no microphone was available.',
+        cap: clip?.path == null
+            ? 'Simulated clip: no microphone was available.'
+            : published != null
+            ? ''
+            : "Only you can hear this clip: it couldn't be shared.",
         picks: _picks,
-        path: _clip?.path,
+        // Play our own copy from the device rather than re-downloading it.
+        path: clip?.path,
+        url: published?.url,
         mine: true,
       ),
     );
     setState(() {
+      _sending = false;
+      _shared = published != null;
       _ttlEnd = end;
       _phase = _Phase.done;
     });
@@ -591,7 +609,7 @@ class _VoiceFlowState extends State<VoiceFlow> {
                     child: Center(child: Icn(Ic.check, s: 32, w: 2.4, color: p.onAcc)),
                   ),
                   const SizedBox(height: 16),
-                  Text('Your voice is on the globe', style: display(30, h: 1.08)),
+                  Text(_shared ? 'Your voice is on the globe' : 'Your rating is in', style: display(30, h: 1.08)),
                   const SizedBox(height: 16),
                   Wrap(spacing: 6, runSpacing: 6, children: [TagChip(e, emo[e]!), for (final x in chosen) TagChip(x.t, x.c)]),
                   const SizedBox(height: 16),
@@ -612,7 +630,9 @@ class _VoiceFlowState extends State<VoiceFlow> {
                   ),
                   const SizedBox(height: 16),
                   for (final t in [
-                    'Others hear it in Voices for the next 30 minutes, with no name attached.',
+                    _shared
+                        ? 'Anyone can hear it in Voices for the next 30 minutes, with no name attached.'
+                        : "Your clip stays on this device only: it wasn't shared with others.",
                     "${st.city}'s ratings now include your two picks.",
                     'Have a better source? Attach it on the evidence map.',
                   ])
@@ -1359,7 +1379,7 @@ class _ReplayScreenState extends State<ReplayScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              voice != null
+                              voice != null && voice.cap.isNotEmpty
                                   ? '“${voice.cap}”'
                                   : '${st.n} article${st.n == 1 ? '' : 's'} from ${st.outlets} outlet${st.outlets == 1 ? '' : 's'}',
                               style: body(13, c: p.muted),
