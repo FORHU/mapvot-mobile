@@ -85,9 +85,17 @@ Future<AppState> _pump(WidgetTester tester, {required bool dark, required Size s
 
 /// Settles and fails with the first exception (overflows included), naming the step.
 Future<void> _ok(WidgetTester tester, String step) async {
+  final orig = FlutterError.onError;
+  // Keeps where the error came from (an overflow names its widget), which takeException drops.
+  String? where;
+  FlutterError.onError = (d) {
+    where ??= d.toString().split('\n').where((l) => l.contains('was:') || l.contains('.dart:')).take(3).join(' | ');
+    orig?.call(d);
+  };
   await tester.pumpAndSettle();
+  FlutterError.onError = orig;
   final e = tester.takeException();
-  expect(e, isNull, reason: '$step: ${e is FlutterError ? e.toStringDeep() : e}');
+  expect(e, isNull, reason: '$step: $e ${where ?? ''}');
 }
 
 /// Lets toasts and other short timers run out so the test ends cleanly.
@@ -134,61 +142,135 @@ void main() {
         await _drain(tester);
       });
 
-      testWidgets('mind map: vote, voices, record, deeper, link ($tag)', (tester) async {
+      testWidgets('mind map: headline card, claim card, vote, voices, record, report, claim ($tag)', (tester) async {
         final app = await _pump(tester, dark: dark, size: size);
         final s = app.stories.first;
         app.openStory(s.id);
         await _ok(tester, 'open headline');
         expect(find.text('Mind map'), findsOneWidget);
-        expect(find.textContaining('support'), findsWidgets);
+        expect(find.text('Trending'), findsOneWidget);
+        expect(app.hidden, {Mark.unrel}); // "Not related" starts hidden
+        app.toggleStatus(Mark.lie);
+        await _ok(tester, 'hide lie');
+        expect(app.hidden, {Mark.unrel, Mark.lie});
+        app.toggleStatus(Mark.lie);
 
-        // first tap selects a link: its six marks show in the dock
+        // the headline grows into its card: who posted it, the cycle, feelings, sides, who joined
+        app.tapLink(s.id);
+        await _ok(tester, 'headline card');
+        expect(app.hopen, isTrue);
+        expect(find.textContaining('Headline by Grok'), findsOneWidget);
+        expect(find.textContaining('left'), findsWidgets);
+        expect(find.text('Who joined'), findsOneWidget);
+        app.closeCard();
+        await _ok(tester, 'close headline card');
+
+        // one tap on a claim zooms to it, shows its claims and opens its card
         final first = app.root!.kids.first;
         app.tapLink(first.id);
-        await _ok(tester, 'select link');
-        expect(find.text('Misinfo'), findsOneWidget);
+        await _ok(tester, 'open claim');
+        expect(app.nsel, first.id);
+        expect(app.lsel, first.id);
+        expect(find.textContaining('Vote ·'), findsOneWidget);
+        expect(find.text('ARTICLE'), findsOneWidget);
         final before = first.votes(Mark.lie);
-        await tester.tap(find.text('Lie'));
+        final lie = find.byKey(const ValueKey('vote-lie'));
+        await tester.ensureVisible(lie);
+        await tester.tap(lie);
         await _ok(tester, 'vote');
         expect(first.my, Mark.lie);
         expect(first.votes(Mark.lie), before + 1);
         expect(find.textContaining('You voted'), findsOneWidget);
-        await tester.tap(find.text('Lie'));
+        await tester.ensureVisible(lie);
+        await tester.tap(lie);
         await _ok(tester, 'undo vote');
         expect(first.my, isNull);
+        app.vote(first.id, Mark.unrel);
+        await _ok(tester, 'not related');
+        expect(first.my, Mark.unrel);
+        app.vote(first.id, Mark.unrel);
 
-        // voices on the link, then a simulated recording (no microphone in tests)
-        app.setNtab(DockTab.voices);
+        app.setOtab(ClaimTab.post);
+        await _ok(tester, 'full post');
+        expect(find.text('Open on News'), findsOneWidget);
+
+        // voices: filter by feeling and by status
+        app.setOtab(ClaimTab.voices);
         await _ok(tester, 'voices');
+        app.setVfE('Angry');
+        await _ok(tester, 'filter angry');
+        expect(app.filteredVoices(first).every((c) => c.emo == 'Angry'), isTrue);
+        app.setVfS(Mark.trust);
+        await _ok(tester, 'filter trust');
+        expect(app.filteredVoices(first).every((c) => c.emo == 'Angry' && c.st == Mark.trust), isTrue);
+
+        // record: pick a status first, then a simulated recording (no microphone in tests)
+        expect(app.voicesLeft(first), voiceLimit);
+        app.recPickOpen();
+        await _ok(tester, 'pick status');
+        expect(find.text('How would you mark this claim?'), findsOneWidget);
+        app.setRecSt(Mark.bias);
         app.recStart();
         await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('Recording…'), findsOneWidget);
+        expect(find.textContaining('Recording…'), findsOneWidget);
         expect(tester.takeException(), isNull);
         app.recStop();
         await _ok(tester, 'recorded');
-        expect(app.clipsOn(first).first.mine, isTrue);
+        final clip = app.clipsOn(first).first;
+        expect(clip.mine, isTrue);
+        expect(clip.st, Mark.bias);
+        expect(clip.emo, 'Frustrated');
+        expect(app.otab, ClaimTab.voices);
         expect(find.textContaining('Simulated clip'), findsOneWidget);
 
-        // second tap opens the link's own links
-        app.tapLink(first.id);
-        await _ok(tester, 'deeper');
-        expect(app.nsel, first.id);
-        expect(find.text(first.outlet), findsWidgets);
+        // five voices per claim every 30 minutes
+        for (var i = 1; i < voiceLimit; i++) {
+          app.recPickOpen();
+          app.setRecSt(Mark.trust);
+          app.recStart();
+          await tester.pump(const Duration(milliseconds: 100));
+          app.recStop();
+          await tester.pump();
+        }
+        await _ok(tester, 'limit');
+        expect(app.voicesLeft(first), 0);
+        expect(find.textContaining('Next in'), findsOneWidget);
+        app.recPickOpen();
+        expect(app.recPick, isFalse);
+        expect(app.toastMsg?.msg, contains('voices on this claim'));
 
-        // link a source to it, then link the same one again: +1, not a copy
+        // reports never delete; the reader's report counts
+        final reps = first.reports;
+        app.reportClaim(first.id);
+        await _ok(tester, 'report');
+        expect(first.reports, reps + 1);
+        app.reportClaim(first.id);
+
+        // fold the card to a pill and back
+        app.setLmin(true);
+        await _ok(tester, 'pill');
+        app.setLmin(false);
+        await _ok(tester, 'unfold');
+
+        // add a claim to it, then the same link again: +1, not a copy
         app.attachOpen(Side.against);
         await _ok(tester, 'attach form');
         expect(find.textContaining('Already on the map?'), findsOneWidget);
-        await tester.enterText(find.byType(TextField), 'www.youtube.com/watch?v=abc&utm_source=x');
+        await tester.enterText(find.byType(TextField), 'www.tiktok.com/@a/video/1?utm_source=x');
         await tester.pump();
-        await tester.tap(find.widgetWithText(GestureDetector, 'Link').last);
+        expect(find.textContaining('TikTok · tiktok.com'), findsOneWidget);
+        final add = find.text('Add claim');
+        await tester.ensureVisible(add);
+        await tester.tap(add);
         await _ok(tester, 'attach');
-        // linking rebuilds the tree, so look the link up again
+        // adding rebuilds the tree, so look the claim up again
         final mine = app.root!.find(first.id)!.kids.where((k) => k.mine).toList();
         expect(mine, hasLength(1));
-        expect(mine.first.kind, Kind.yt);
+        expect(mine.first.kind, Kind.tt);
+        expect(mine.first.media, 'Video');
         expect(mine.first.side, Side.against);
-        expect(app.attach('https://youtube.com/watch?v=abc'), isTrue);
+        expect(app.lsel, isNull); // the card closes and the new claim shows on the map
+        expect(app.attach('https://tiktok.com/@a/video/1'), isTrue);
         await _ok(tester, 'attach again');
         expect(app.root!.find(mine.first.id)!.by, 2);
         expect(app.toastMsg?.msg, contains('+1'));
@@ -197,11 +279,42 @@ void main() {
         await _ok(tester, 'up');
         expect(app.nsel, isNull);
 
+        // just the map: every claim and panel hidden
+        app.toggleMapOnly();
+        await _ok(tester, 'map only');
+        expect(find.text('Trust'), findsNothing);
+        app.toggleMapOnly();
+        await _ok(tester, 'claims back');
+        expect(find.text('Trust'), findsOneWidget);
+
+        // trending slides
+        app.openTrend();
+        await _ok(tester, 'trending');
+        expect(find.text("What's trending"), findsOneWidget);
+        expect(find.text('THE TOPIC'), findsOneWidget);
+        app.trendStep(1);
+        await _ok(tester, 'trending 1');
+        expect(find.textContaining('#1 TRENDING'), findsOneWidget);
+        final hot = trendList(app.root!).first;
+        expect(app.nsel, hot.id);
+        app.trendGo(hot.id);
+        await _ok(tester, 'see it on the map');
+        expect(app.trend, isNull);
+        expect(app.lsel, hot.id);
+
+        // history: cycles, layers, a country, then the month
         app.setLens(Lens.history);
         await _ok(tester, 'history');
-        expect(find.text('positive today'), findsOneWidget);
-        app.setHday(histDays - 2);
-        await _ok(tester, 'history day');
+        expect(find.text('This cycle'), findsOneWidget);
+        expect(find.text('This headline'), findsOneWidget);
+        app.setHlayer(HLayer.voices);
+        app.setHcyc(cycles - 3);
+        app.pickHcc('PH');
+        await _ok(tester, 'history country');
+        expect(find.text('Activity · last 7 days'), findsOneWidget);
+        app.setHview(HistView.month);
+        await _ok(tester, 'month');
+        expect(find.textContaining('headlines ·'), findsOneWidget);
         await _drain(tester);
       });
     }
@@ -216,6 +329,11 @@ void main() {
       expect(kindOf('https://x.com/a/status/1'), Kind.x);
       expect(kindOf('https://fb.com/post'), Kind.fb);
       expect(kindOf('https://news.example/x'), Kind.news);
+      expect(kindOf('https://www.tiktok.com/@a/video/1'), Kind.tt);
+      expect(toApiEmotion('Overwhelmed'), 'Worried');
+      expect(toApiEmotion('Happy'), 'Relieved');
+      expect(toApiEmotion('Angry'), 'Angry');
+      expect(fromApiEmotion('Relieved'), 'Happy');
     });
 
     test('tree: articles are Support links; the reader\'s links, marks and +1s apply', () {
@@ -315,14 +433,42 @@ void main() {
       expect(trust.votes(Mark.trust), 51);
     });
 
-    test('history: runs up to 7 days and ends on today\'s mood', () {
-      final s = _stories().first; // first article 7 days ago
-      final h = history(s, _now);
-      expect(h, hasLength(histDays));
-      expect(daysRunning(s, _now), 7);
-      expect(h.last!.pos, closeTo((s.sent + 1) / 2, 0.01));
-      final fresh = _stories()[1]; // articles over the last 3 days
-      expect(history(fresh, _now).whereType<HistDay>(), hasLength(daysRunning(fresh, _now)));
+    test('statuses: off-topic and reported claims sink below the others', () {
+      final s = _stories().first;
+      final root = buildTree(s, LinkStore());
+      LinkNode mk(String id, Map<Mark, int> v) => LinkNode(
+        id: id,
+        storyId: s.id,
+        parent: root,
+        kind: Kind.news,
+        side: Side.against,
+        outlet: 'o',
+        title: 't',
+        url: 'https://$id.org',
+        from: 'PH',
+        base: v,
+      );
+      final off = mk('off', {Mark.unrel: 500});
+      final rep = mk('rep', {Mark.trust: 400})..repBase = claimReportLimit;
+      final ok = mk('ok', {Mark.trust: 3});
+      root.kids.addAll([off, rep, ok]);
+      expect(off.sunk, isTrue);
+      expect(rep.sunk, isTrue);
+      expect(sidePage(root, Side.against, 0).all.first, ok);
+    });
+
+    test('history: one entry per 12-hour cycle; now has every claim', () {
+      final s = _stories().first;
+      final root = buildTree(s, LinkStore());
+      final now = cycleStat(root, cycles - 1, (n) => n.emoBase);
+      expect(now.nodes, hasLength(root.all.length - 1));
+      expect(now.votes[Mark.trust], root.all.fold<int>(0, (a, n) => a + n.votes(Mark.trust)));
+      expect(now.against + now.support, now.nodes.length);
+      final first = cycleStat(root, 0, (n) => n.emoBase);
+      expect(first.voteTotal, lessThan(now.voteTotal));
+      final parts = partsOf(s, const []);
+      expect(parts.first.$1, s.cc);
+      expect(parts.fold<double>(0, (a, x) => a + x.$2), closeTo(1, 0.001));
     });
   });
 

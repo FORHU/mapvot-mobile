@@ -2,8 +2,9 @@
 // - one pin per country with news; crowded neighbours merge into a numbered bubble
 // - a news card on every country in view, cycling through its issues every 4 seconds
 // - the chosen country's headlines popped out around its pin
-// - an open headline's mind map: link cards placed on the map around the city, which
-//   grow and shrink with the map and turn into coloured dots when zoomed out.
+// - an open headline's mind map: claims shown as link previews, placed on the map around
+//   the city; they grow and shrink with the map and turn into coloured dots when zoomed out
+// - on the History page, each country's glow blending its votes, claims or feelings.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -15,11 +16,13 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Visibility, S
 import '../api.dart';
 import '../app_state.dart';
 import '../geo.dart';
+import '../history.dart';
 import '../icons.dart';
 import '../links.dart';
 import '../models.dart';
 import '../sample.dart' show seeded;
 import '../theme.dart';
+import 'claim_card.dart';
 import 'parts.dart';
 
 // NASA Black Marble (VIIRS city lights) via GIBS: free, no key. Shown in dark mode, since
@@ -111,7 +114,9 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
       zoom = _baseZoom + math.log(0.95) / math.ln2;
     } else if (app.story case final s?) {
       final g = app.lens == Lens.map ? app.geo : null;
-      if (app.zout) {
+      if (app.lens == Lens.history) {
+        (lat, lng, zoom) = (s.lat, s.lng, _baseZoom + 0.3);
+      } else if (app.zout) {
         (lat, lng, zoom) = (s.lat, s.lng, _baseZoom);
       } else if (g != null) {
         (lat, lng, zoom) = (g.focusItem.lat, g.focusItem.lng, g.zoom);
@@ -233,6 +238,10 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
       if (app.lens == Lens.map) {
         for (final it in app.geo?.items ?? const <GeoItem>[]) {
           out['g:${it.key}'] = (it.lat, it.lng);
+        }
+      } else {
+        for (final c in _histAgg(app).keys) {
+          out['h:$c'] = app.centreOf(c);
         }
       }
     } else {
@@ -529,7 +538,23 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
     return math.cos(lat * r) * math.cos(clat * r) * math.cos((lng - clng) * r) + math.sin(lat * r) * math.sin(clat * r);
   }
 
-  /// The open headline: its city, and (on the mind map) its links placed on the map.
+  /// Each country's share of the picked cycle on the History page.
+  Map<String, Map<Object, double>> _histAgg(AppState app) {
+    final s = app.story, root = app.root;
+    if (s == null || root == null || app.hview != HistView.story) return const {};
+    return countryAgg(app, s, root, app.hcyc, app.hlayer);
+  }
+
+  /// Tells the open card where its claim (or the headline) is on screen.
+  void _setAnchor(Offset? o) {
+    final a = _app.anchor;
+    if (a.value == o || (o != null && a.value != null && (a.value! - o).distanceSquared < 1)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) a.value = o;
+    });
+  }
+
+  /// The open headline: its city, and (on the mind map) its claims placed on the map.
   void _buildLinks(AppState app, List<_Line> lines, List<(int, Widget)> marks) {
     final s = app.story!;
     final city = _px['city'];
@@ -537,14 +562,25 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
     if (city != null) {
       marks.add((150, _at(city, _Pin(color: sc, size: 14, selected: true, label: s.city, onTap: null))));
     }
-    if (app.lens != Lens.map) return;
+    if (app.lens != Lens.map) {
+      _setAnchor(null);
+      _buildHistory(app, marks);
+      return;
+    }
     final g = app.geo;
-    if (g == null) return;
+    if (g == null || app.mapOnly) {
+      _setAnchor(null);
+      return;
+    }
     final w = _size.width, h = _size.height;
     // Card scale: 2× per zoom level above the reference zoom, times the item's own size.
     final kz = math.pow(2, _zoom - refZoom).toDouble();
     final f = g.focus;
     final lsel = app.lsel;
+    final open = app.cardOpen;
+    // The open card replaces its claim's pin card (or the headline's).
+    final openId = !open ? null : (lsel ?? s.id);
+    final hot = app.trend == null ? {for (final n in trendList(app.root!).take(4)) n.id} : const <String>{};
     bool fam(GeoItem it) {
       final n = it.n;
       if (lsel != null && it.kind == GeoKind.card) return n.id == lsel || n == f;
@@ -561,6 +597,7 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
     // stem from the city to the headline card
     final rp = at[g.items.first.key];
     if (city != null && rp != null) lines.add(_Line.straight(city, rp.$1, sc, 1.6));
+    Offset? anchor;
 
     for (final it in g.items) {
       final pk = at[it.key];
@@ -569,16 +606,22 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
       final dot = k < 0.6;
       final n = it.n;
       final on = fam(it);
+      final faded = !n.root && n.id != lsel && n.top != null && app.hidden.contains(n.top);
       if (it.kind == GeoKind.card && it.parent != null) {
         final a = at[it.parent!.key];
         if (a != null) {
-          lines.add(_Line.curve(a.$1, p, it.side!.color, 1.2 + math.min(1.4, math.log(n.weight + 1) / math.ln10 * 0.45), on ? 0.95 : 0.35));
+          lines.add(
+            _Line.curve(a.$1, p, it.side!.color, 1.2 + math.min(1.4, math.log(n.weight + 1) / math.ln10 * 0.45), faded ? 0.15 : (on ? 0.95 : 0.35)),
+          );
         }
+      }
+      if (it.kind == GeoKind.card && n.id == openId) {
+        anchor = p;
+        continue;
       }
       if (dot && it.kind != GeoKind.card) continue;
       final z = switch (it.kind) {
         GeoKind.pager => 450,
-        GeoKind.card when n.id == lsel => 460,
         GeoKind.card when n == f => 400,
         GeoKind.card => on ? 300 : 200,
         _ => 280,
@@ -589,9 +632,11 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
         GeoKind.card => _LinkCard(
           n: n,
           s: s,
+          app: app,
           voices: n.root ? 0 : app.clipsOn(n).length,
-          focus: n == f || n.id == lsel,
+          focus: n == f,
           flash: n.id == app.flash,
+          hot: hot.contains(n.id),
           onTap: () => app.tapLink(n.id),
         ),
         GeoKind.label => _Chip.label(it.side!, it.count),
@@ -608,12 +653,62 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
           child: FractionalTranslation(
             translation: const Offset(-0.5, -0.5),
             child: Opacity(
-              opacity: on || dot ? 1 : 0.4,
+              opacity: faded ? 0.22 : (on || dot ? 1 : 0.4),
               // Painted once and reused while the map moves; only its position changes.
               child: RepaintBoundary(
                 child: dot ? child : Transform.scale(scale: scale, child: child),
               ),
             ),
+          ),
+        ),
+      ));
+    }
+    _setAnchor(anchor);
+  }
+
+  /// History: each country glows in the colours of its categories, sized by its activity,
+  /// with a tag naming its top one.
+  void _buildHistory(AppState app, List<(int, Widget)> marks) {
+    final agg = _histAgg(app);
+    if (agg.isEmpty) return;
+    var mx = 1.0;
+    for (final o in agg.values) {
+      for (final v in o.values) {
+        mx = math.max(mx, v);
+      }
+    }
+    for (final e in agg.entries) {
+      final c = e.key, o = e.value;
+      final p = _px['h:$c'];
+      if (p == null) continue;
+      final ks = o.keys.toList()..sort((a, b) => o[b]!.compareTo(o[a]!));
+      for (var i = 0; i < ks.length; i++) {
+        final sz = 30 + math.sqrt(o[ks[i]]! / mx) * 120;
+        final a = i * 2.4, j = i == 0 ? 0.0 : math.min(26.0, sz * 0.2);
+        marks.add((
+          90 - i,
+          Positioned(
+            left: p.dx + math.cos(a) * j - sz / 2,
+            top: p.dy + math.sin(a) * j - sz / 2,
+            child: IgnorePointer(
+              child: _Glow(color: layerColor(ks[i]), size: sz),
+            ),
+          ),
+        ));
+      }
+      final t = o.values.fold<double>(0, (a, b) => a + b);
+      final top = ks.first;
+      marks.add((
+        app.hcc == c ? 330 : 320,
+        _at(
+          p,
+          _HistTag(
+            cc: c,
+            text: '${layerName(top)} ${(o[top]! / t * 100).round()}%',
+            color: layerColor(top),
+            count: t,
+            on: app.hcc == c,
+            onTap: () => app.pickHcc(c),
           ),
         ),
       ));
@@ -1069,53 +1164,22 @@ class _PopIn extends StatelessWidget {
 
 /* ---------------- links on the map ---------------- */
 
-class _KindTag extends StatelessWidget {
-  const _KindTag(this.kind);
-  final Kind kind;
-  @override
-  Widget build(BuildContext context) {
-    final p = context.p;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
-      decoration: BoxDecoration(color: p.fg, borderRadius: BorderRadius.circular(4)),
-      child: Text(
-        kind.word.toUpperCase(),
-        style: mono(7.5, w: FontWeight.w700, c: p.bgSolid, ls: 0.06),
-      ),
-    );
-  }
-}
-
-/// The top mark as a coloured chip: "Trustworthy 62%", or "No votes yet".
-class MarkChip extends StatelessWidget {
-  const MarkChip(this.n, {super.key, this.small = false});
-  final LinkNode n;
-  final bool small;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = n.top;
-    return Container(
-      height: small ? 15 : 17,
-      padding: EdgeInsets.symmetric(horizontal: small ? 5 : 6),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: t?.color ?? noVoteColor, borderRadius: BorderRadius.circular(9)),
-      child: Text(
-        t == null ? 'No votes yet' : '${t == Mark.rec ? '★ ' : ''}${t.word} ${n.topPct}%',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: body(small ? 8.5 : 9.5, w: FontWeight.w800, c: Colors.white),
-      ),
-    );
-  }
-}
-
 class _LinkCard extends StatelessWidget {
-  const _LinkCard({required this.n, required this.s, required this.voices, required this.focus, required this.flash, required this.onTap});
+  const _LinkCard({
+    required this.n,
+    required this.s,
+    required this.app,
+    required this.voices,
+    required this.focus,
+    required this.flash,
+    required this.hot,
+    required this.onTap,
+  });
   final LinkNode n;
   final Story s;
+  final AppState app;
   final int voices;
-  final bool focus, flash;
+  final bool focus, flash, hot;
   final VoidCallback onTap;
 
   @override
@@ -1125,11 +1189,11 @@ class _LinkCard extends StatelessWidget {
     final lie = !n.root && n.top == Mark.lie;
     final bg = n.root
         ? (p.dark ? const Color(0xF20A1A28) : const Color(0xF2FFFFFF))
-        : Color.alphaBlend(k.withValues(alpha: 0.17), p.dark ? const Color(0xFF0E1F2C) : Colors.white);
+        : Color.alphaBlend(k.withValues(alpha: 0.14), p.dark ? const Color(0xFF0E1F2C) : Colors.white);
     final glow = focus || flash;
     final card = Container(
-      width: n.root ? 122 : cardW,
-      padding: EdgeInsets.fromLTRB(n.root ? 9 : 8, n.root ? 8 : 6, n.root ? 9 : 8, n.root ? 8 : 6),
+      width: n.root ? 140 : cardW,
+      padding: const EdgeInsets.all(7),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(12),
@@ -1137,6 +1201,8 @@ class _LinkCard extends StatelessWidget {
         boxShadow: [
           if (glow) BoxShadow(color: k, spreadRadius: 2.5),
           if (glow) BoxShadow(color: k.withValues(alpha: 0.6), blurRadius: 24, spreadRadius: 4),
+          // the busiest claims glow
+          if (hot && !glow) const BoxShadow(color: Color(0xCCFFC23D), blurRadius: 22, spreadRadius: 3),
           const BoxShadow(color: Color(0xA6000000), blurRadius: 26, offset: Offset(0, 12), spreadRadius: -12),
         ],
       ),
@@ -1146,109 +1212,163 @@ class _LinkCard extends StatelessWidget {
               image: const DecorationImage(image: _HatchImage(), repeat: ImageRepeat.repeat),
             )
           : null,
-      child: n.root ? _root(p, k) : _link(p),
+      child: n.root ? _root(p, k) : ClaimPreview(n: n, s: s, voices: voices, w: cardW - 14),
     );
     return Semantics(
       button: true,
-      label: n.root ? 'Headline: ${s.title}' : '${n.kind.word}, ${n.outlet}, ${n.side == Side.support ? 'supports' : 'against'}: ${n.title}. Open',
-      child: GestureDetector(onTap: onTap, child: card),
+      label: n.root
+          ? 'Headline: ${s.title}. Open'
+          : '${n.media} on ${n.kind.word}, ${n.outlet}, ${n.side == Side.support ? 'supports' : 'against'}: ${n.title}. Open',
+      child: GestureDetector(
+        onTap: onTap,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            card,
+            if (hot)
+              Positioned(
+                right: -6,
+                top: -8,
+                child: Container(
+                  width: 20,
+                  height: 20,
+                  decoration: const BoxDecoration(color: Color(0xFFFFC23D), shape: BoxShape.circle),
+                  child: Center(child: Icn(Ic.flame, s: 12, w: 2.2, color: const Color(0xFF3A2500))),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _root(Pal p, Color k) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      if (s.imageUrl != null) ...[
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox(height: 52, width: double.infinity, child: _Photo(s.imageUrl!)),
+  Widget _root(Pal p, Color k) {
+    final e = app.emoOf(n);
+    final t = sumOf(e), top = topEmo(e);
+    final hr = hourOf(n);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (s.imageUrl != null) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(height: 52, width: double.infinity, child: _Photo(s.imageUrl!)),
+          ),
+          const SizedBox(height: 4),
+        ],
+        Text(
+          'HEADLINE · ${s.city.toUpperCase()}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: mono(8, c: p.acc, ls: 0.06),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          s.title,
+          maxLines: 4,
+          overflow: TextOverflow.ellipsis,
+          style: body(11.5, w: FontWeight.w700, h: 1.22),
         ),
         const SizedBox(height: 4),
-      ],
-      Text(
-        'HEADLINE · ${s.city.toUpperCase()}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: mono(8, c: p.acc, ls: 0.06),
-      ),
-      const SizedBox(height: 2),
-      Text(
-        s.title,
-        maxLines: 4,
-        overflow: TextOverflow.ellipsis,
-        style: body(11.5, w: FontWeight.w700, h: 1.22),
-      ),
-      const SizedBox(height: 3),
-      Row(
-        children: [
-          Dot(k, size: 7),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text('${moodWord(s.sent)} ${fmtS(s.sent)}', style: body(9, c: p.muted)),
-          ),
-        ],
-      ),
-    ],
-  );
-
-  Widget _link(Pal p) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Row(
-        children: [
-          _KindTag(n.kind),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Text(
-              n.outlet,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: body(8.5, w: FontWeight.w700, c: p.muted),
-            ),
-          ),
-          Text(
-            n.side.word,
-            style: body(8, w: FontWeight.w800, c: n.side.color),
-          ),
-        ],
-      ),
-      const SizedBox(height: 3),
-      Text(
-        n.title,
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-        style: body(10.5, w: FontWeight.w700, h: 1.22),
-      ),
-      const SizedBox(height: 4),
-      MarkChip(n, small: true),
-      if (n.kids.isNotEmpty || voices > 0) ...[
+        EmoBar(e, h: 4),
         const SizedBox(height: 3),
         Row(
           children: [
-            if (n.kids.isNotEmpty) ...[
-              Icn(Ic.link, s: 10, w: 2.2, color: p.muted),
-              const SizedBox(width: 2),
-              Text(
-                '${n.kids.length}',
-                style: body(9, w: FontWeight.w700, c: p.muted),
+            Dot(emotions[top]!, size: 7),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text('Feeling ${top.toLowerCase()} ${t == 0 ? 0 : (e[top]! / t * 100).round()}%', style: body(9, c: p.muted)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Row(
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: const BoxDecoration(color: neg, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                '+${hr.voices} voices · +${hr.votes} votes · 1 h',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: body(8.5, w: FontWeight.w700),
               ),
-              const SizedBox(width: 6),
-            ],
-            if (voices > 0) ...[
-              Icn(Ic.mic, s: 10, w: 2.2, color: p.muted),
-              const SizedBox(width: 2),
-              Text(
-                '$voices',
-                style: body(9, w: FontWeight.w700, c: p.muted),
-              ),
-            ],
+            ),
           ],
         ),
       ],
-    ],
+    );
+  }
+}
+
+/// A soft coloured glow over a country on the History page.
+class _Glow extends StatelessWidget {
+  const _Glow({required this.color, required this.size});
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: RadialGradient(
+        colors: [color.withValues(alpha: 0.75), color.withValues(alpha: 0.3), color.withValues(alpha: 0)],
+        stops: const [0, 0.45, 1],
+      ),
+    ),
   );
+}
+
+/// A country's tag on the History page: its code, top category and how much happened there.
+class _HistTag extends StatelessWidget {
+  const _HistTag({required this.cc, required this.text, required this.color, required this.count, required this.on, required this.onTap});
+  final String cc, text;
+  final Color color;
+  final double count;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Semantics(
+      button: true,
+      selected: on,
+      label: '${countryName(cc)}: $text. Show its numbers',
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(5, 3, 7, 3),
+          decoration: BoxDecoration(
+            color: p.dark ? const Color(0xF00A1A28) : const Color(0xF5FFFFFF),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: on ? color : color.withValues(alpha: 0.5), width: on ? 2 : 1.2),
+            boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 14, offset: Offset(0, 6), spreadRadius: -6)],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CcPill(cc),
+              const SizedBox(width: 4),
+              Text(
+                text,
+                style: body(9.5, w: FontWeight.w800, c: color),
+              ),
+              const SizedBox(width: 4),
+              Text(count >= 1000 ? '${(count / 1000).toStringAsFixed(1)}k' : '${count.round()}', style: body(9, c: p.muted)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Diagonal red hatching on a link most people marked as a lie.
@@ -1288,7 +1408,7 @@ class _LinkDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
-    label: root ? 'Headline' : '${n.outlet}: ${n.title}',
+    label: root ? 'Headline' : '${n.outlet}, ${n.top?.word ?? 'no votes yet'}: ${n.title}',
     child: GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
@@ -1353,7 +1473,7 @@ class _Chip extends StatelessWidget {
     if (onTap == null) return chip;
     return Semantics(
       button: true,
-      label: '$count voices on this link',
+      label: '$count voices on this claim',
       child: GestureDetector(onTap: onTap, child: chip),
     );
   }
@@ -1369,7 +1489,7 @@ class _EmptyLink extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.p;
     final word = side == Side.support ? 'supports' : 'is against';
-    final text = more ? 'No more ${side.word.toLowerCase()} links on this page. Add one' : 'Link a source that $word this';
+    final text = more ? 'No more ${side.word.toLowerCase()} claims here. Add one' : 'Add a claim that $word this';
     return Semantics(
       button: true,
       label: text,

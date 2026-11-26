@@ -16,7 +16,10 @@ const refZoom = 7.0;
 const sub = 0.5;
 
 /// Card width at full size.
-const cardW = 106.0;
+const cardW = 124.0;
+
+/// Card heights at full size: a claim, and the headline.
+const cardH = 140.0, rootH = 200.0;
 
 enum GeoKind { card, label, empty, pager, voices }
 
@@ -100,7 +103,7 @@ Geo buildGeo(Story s, LinkNode root, LinkNode focus, Map<String, int> page, int 
     final n = par.n;
     if (n.id == focus.id) focusIt = par;
     final u = par.depth == 0 ? 1.0 : par.u * sub;
-    final ph = (n.root ? 160.0 : 96.0) * par.u, pw = cardW * par.u, ch = 96 * u;
+    final ph = (n.root ? rootH : cardH) * par.u, pw = cardW * par.u, ch = cardH * u;
     // three slots per side: above, level with and below the parent
     final slots = [
       (cardW * u / 2 + 22 * u, -(ph / 2 + ch / 2 + 14 * u)),

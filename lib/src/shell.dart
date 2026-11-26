@@ -16,7 +16,8 @@ class Shell extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final p = context.p;
-    // Android back steps out one level at a time: a form or picker, a link, the headline, then the app.
+    // Android back steps out one level at a time: a form or picker, trending or history, a card,
+    // a claim, the headline, then the app.
     final atTop = app.welcome || (!app.open && !app.picker);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: (p.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(
@@ -31,9 +32,13 @@ class Shell extends StatelessWidget {
             app.togglePicker();
           } else if (app.rec.recording) {
             app.stopMedia();
-          } else if (app.attaching) {
-            app.attachClose();
-          } else if (app.lsel != null || app.nsel != null) {
+          } else if (app.trend != null) {
+            app.closeTrend();
+          } else if (app.lens == Lens.history) {
+            app.setLens(Lens.map);
+          } else if (app.mapOnly) {
+            app.toggleMapOnly();
+          } else if (app.recPick || app.attaching || app.lsel != null || app.hopen || app.nsel != null) {
             app.up();
           } else if (app.open) {
             app.toList();

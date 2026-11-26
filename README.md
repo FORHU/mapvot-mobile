@@ -76,30 +76,36 @@ python tool/strip_alpha.py           # iOS icons must have no alpha (needs Pillo
 | Path | What it does |
 |---|---|
 | `lib/main.dart` | Entry point: Mapbox token, light and dark themes |
-| `lib/src/app_state.dart` | One `ChangeNotifier`: stories, where the reader is (country, headline, open link), their links, marks and voices, the camera; polls the API every 60 s and on resume |
+| `lib/src/app_state.dart` | One `ChangeNotifier`: stories, where the reader is (country, headline, open claim, trending, history), their claims, marks, reports and voices, the status filter, the camera; polls the API every 60 s and on resume |
 | `lib/src/api.dart` | `GET /api/clusters`, `GET /api/voices`, `POST /api/clusters/:id/voices` |
 | `lib/src/models.dart` | API shapes → `Story`; mood colours, formatting, country list |
-| `lib/src/links.dart` | The mind map: links, the six marks, Against/Support pages, what the reader added (kept on the phone), sample voices, history |
-| `lib/src/geo.dart` | Places a headline's links on the map around its city, level by level |
+| `lib/src/links.dart` | The mind map: claims, the seven statuses, Against/Support pages (reported and off-topic claims sink), emotions, the voice limit, what the reader added (kept on the phone), sample voices, trending, 12-hour cycles |
+| `lib/src/history.dart` | History per cycle and per country (votes, claims or voices), cycle labels, a country's month of headlines |
+| `lib/src/glyphs.dart` | Status, emotion and platform icons |
+| `lib/src/geo.dart` | Places a headline's claims on the map around its city, level by level |
 | `lib/src/recorder.dart` | 20-second mic recording to a temp file |
 | `lib/src/sfx.dart` | Tap, vote and recording sounds, synthesised in code |
 | `lib/src/sample.dart` | Seeded sample generator; same as the web app, so both show the same numbers |
 | `lib/src/shell.dart` | Globe underneath, the screen and toast on top; Android back steps out one level at a time |
-| `lib/src/widgets/globe.dart` | Mapbox globe: country pins and groups, cycling country cards, headline pop-outs, link cards on the map |
+| `lib/src/widgets/globe.dart` | Mapbox globe: country pins and groups, cycling country cards, headline pop-outs, claims as link previews on the map (trending ones glow, hidden statuses fade), the History map's country glows |
+| `lib/src/widgets/claim_card.dart` | Claim previews and thumbnails; the open claim card (vote, full post, voices with filters, record with a status, report, add a claim); the headline card (Grok, cycle, feelings, sides, who joined) |
 | `lib/src/widgets/parts.dart` | Glass panels, buttons, labels, the Sample tag, toasts |
-| `lib/src/screens/main_screen.dart` | The one screen: welcome, country bar and picker, states, crumbs, the dock (marks, voices, recording, linking a source), history |
+| `lib/src/screens/main_screen.dart` | The one screen: welcome, country bar and picker, states, crumbs with Trending and Just the map, the ✓/✗ status filter, the open card over the map, What's trending |
+| `lib/src/screens/history_page.dart` | History as its own page: this headline's 12-hour cycles by votes, claims or voices, a tapped country, or the country's 30 days |
 
 ## Live vs sample
 
 **Live from mapvot-api:**
-- Stories (headlines), their articles, the 12-hour cycle and mood scores.
-- Each story's articles are its first Support links.
-- Your recorded voices are uploaded to the story and play for everyone for 30 minutes. The link id is sent too; the API doesn't store it yet.
+- Stories (headlines, posted by the Grok bot), their articles, the 12-hour cycle and mood scores.
+- Each story's articles are its first Support claims.
+- Your recorded voices are uploaded to the story and play for everyone for 30 minutes. The claim id and the status you picked are sent too; the API doesn't store them yet.
+- Voices carry one of six feelings (Angry, Sad, Frustrated, Overwhelmed, Hopeful, Happy). The API accepts five older ones, so Sad and Overwhelmed travel as Worried and Happy as Relieved until it takes all six. There's no emotion detection yet: a voice's feeling follows the status its speaker picked.
 
 **Sample (marked "Sample" in the UI) until the API serves it:**
-- Other people's marks on links, their voices on links, and the earlier days of an issue's history.
+- Other people's marks, reports, emotions and voices on claims, and the last hour's activity behind What's trending.
+- Who joined, earlier cycles of an issue's history, and earlier headlines on the 30-day view.
 
 **On this device only:**
-- Links you add (Against or Support), your marks and +1s.
-- Your own clips' place on a link, and failed uploads waiting for Retry.
+- Claims you add (Against or Support), your marks, reports and +1s.
+- Your own clips' place on a claim, the 5-per-30-minutes voice limit, and failed uploads waiting for Retry.
 - Your home country.
