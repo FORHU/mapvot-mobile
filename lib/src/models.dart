@@ -84,10 +84,11 @@ class Story {
     required this.outlets,
     required this.firstAt,
     required this.updatedAt,
+    DateTime? postedAt,
     required this.imageUrl,
     required this.articles,
     required this.ratings,
-  });
+  }) : postedAt = postedAt ?? firstAt;
 
   final String id;
   final String title;
@@ -107,6 +108,9 @@ class Story {
   final int outlets;
   final DateTime firstAt;
   final DateTime updatedAt;
+
+  /// When the Grok bot posted the headline, which starts its 12-hour cycle.
+  final DateTime postedAt;
   final String? imageUrl;
 
   /// Newest first.
@@ -130,6 +134,7 @@ class Story {
     outlets: outlets,
     firstAt: firstAt,
     updatedAt: updatedAt,
+    postedAt: postedAt,
     imageUrl: imageUrl,
     articles: articles,
     ratings: r,
@@ -156,6 +161,7 @@ class Story {
       outlets: math.max(1, arts.map((a) => a.publisher).toSet().length),
       firstAt: first?.publishedAt ?? created,
       updatedAt: DateTime.tryParse(c['updatedAt'] as String? ?? '') ?? created,
+      postedAt: created,
       imageUrl: c['imageUrl'] as String?,
       articles: arts.reversed.toList(),
       ratings: RatingSummary.fromJson(c['ratings']),

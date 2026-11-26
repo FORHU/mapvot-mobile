@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'models.dart';
-import 'links.dart' show LinkVoice;
+import 'links.dart' show LinkVoice, fromApiEmotion, toApiEmotion;
 
 const apiUrl = String.fromEnvironment('MAPVOT_API_URL', defaultValue: 'https://api-dev.mapvot.com');
 const mapboxToken = String.fromEnvironment('MAPBOX_TOKEN');
@@ -47,7 +47,7 @@ LinkVoice? clipFromJson(Object? j) {
     storyId: story,
     linkId: (j['linkId'] as String?) ?? '',
     cc: (j['countryCode'] as String?) ?? '',
-    emo: (j['emotion'] as String?) ?? 'Worried',
+    emo: fromApiEmotion((j['emotion'] as String?) ?? 'Worried'),
     dur: ms is num ? (ms / 1000).round().clamp(1, 60) : 1,
     exp: DateTime.fromMillisecondsSinceEpoch(exp.round()),
     url: voiceAudioUrl(id),
@@ -97,6 +97,7 @@ class Api {
     required String country,
     List<String> picks = const [],
     required String rater,
+    String? status,
     String? linkId,
     String? linkUrl,
   }) async {
@@ -108,13 +109,14 @@ class Api {
             'mime': mime,
             'audio_base64': base64Encode(audio),
             'duration_ms': ms.clamp(500, 20000),
-            'emotion': emotion,
+            'emotion': toApiEmotion(emotion),
             'country_code': country,
             // The API wants exactly two picks or none; links take a single mark.
             if (picks.length == 2) 'picks': picks,
             // Ignored by today's API; lets it keep the link once it supports voices on links.
             'link_id': ?linkId,
             'link_url': ?linkUrl,
+            'status': ?status,
           }),
         )
         .timeout(const Duration(seconds: 20));

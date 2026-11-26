@@ -23,11 +23,17 @@ import 'sfx.dart';
 
 enum Appearance { auto, light, dark }
 
-/// What the globe shows for an open headline: its mind map of links, or its history.
+/// What the globe shows for an open headline: its mind map of claims, or its history.
 enum Lens { map, history }
 
-/// What the dock shows for a link: its six marks, or its voices.
-enum DockTab { vote, voices }
+/// What an open claim's card shows: its votes, its full post, or its voices.
+enum ClaimTab { vote, post, voices }
+
+/// History: this headline's last 7 days, or every headline in its country this month.
+enum HistView { story, month }
+
+/// What colours the history map: votes on claims, claims by side, or voices by feeling.
+enum HLayer { votes, claims, voices }
 
 class ToastMsg {
   ToastMsg(this.msg, this.icon) : key = DateTime.now().microsecondsSinceEpoch;
@@ -54,11 +60,13 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// For widget tests: no storage, network, audio or timers; feed stories with [debugSeed].
   @visibleForTesting
   AppState.test() {
+    _test = true;
     rater = '00000000-0000-4000-8000-000000000000';
     loading = false;
     welcome = false;
   }
 
+  bool _test = false;
   final _api = Api();
   // Created on first use, so tests never touch the audio plugin.
   late final _player = AudioPlayer();
@@ -87,22 +95,55 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   String? storyId;
   Lens lens = Lens.map;
 
-  /// The link whose own links are showing (null: the headline's).
+  /// The claim whose own claims are showing (null: the headline's).
   String? nsel;
 
-  /// A link tapped once: its marks show in the dock; a second tap opens its links.
+  /// The claim whose card is open on the map.
   String? lsel;
-  DockTab ntab = DockTab.vote;
+  ClaimTab otab = ClaimTab.vote;
+
+  /// The open claim's card folded down to a pill.
+  bool lmin = false;
+
+  /// The headline's card is open on the map.
+  bool hopen = false;
   bool attaching = false;
   Side side = Side.against;
 
-  /// Page of links shown around each link.
+  /// Statuses whose claims are hidden (faded) on the map; "Not related" starts hidden.
+  final Set<Mark> hidden = {Mark.unrel};
+
+  /// Just the map: every claim and panel hidden.
+  bool mapOnly = false;
+
+  /// Picking the status to tag a voice with, before recording.
+  bool recPick = false;
+  Mark? recSt;
+
+  /// Voices filter on the open claim: one feeling, one status, or both.
+  String? vfE;
+  Mark? vfS;
+
+  /// What's trending: null off, 0 the topic, 1.. the hottest claims.
+  int? trend;
+
+  /// Page of claims shown around each claim.
   final Map<String, int> pg = {};
   bool picker = false;
   bool zout = false;
 
-  /// Day picked on the history scrubber, 0..6 (6 is today).
-  int hday = histDays - 1;
+  /* ---- history ---- */
+  HistView hview = HistView.story;
+  HLayer hlayer = HLayer.votes;
+
+  /// Cycle picked on the history scrubber, 0..[cycles]-1 (the last is now).
+  int hcyc = cycles - 1;
+
+  /// Country tapped on the history map.
+  String? hcc;
+
+  /// Where the open card sits on screen, set by the globe (null: centre of the free band).
+  final anchor = ValueNotifier<Offset?>(null);
 
   /// A link to highlight briefly (just linked, or +1).
   String? flash;
@@ -125,7 +166,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   late final Recorder rec = Recorder(_recorded);
   final _sfx = Sounds();
 
-  Timer? _tick, _poll, _voicePoll, _toastT, _playT, _flashT;
+  Timer? _tick, _poll, _voicePoll, _toastT, _playT, _flashT, _trendT;
+  final Map<String, (LinkNode, CycleStat)> _cyc = {};
   StreamSubscription<PlayerState>? _playSub;
 
   static const _prefsKey = 'mapvot:prefs';
@@ -216,6 +258,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     byId = {for (final x in stories) x.id: x};
     // Keep a tree while its story is unchanged, so its pages and selection stay put.
     _trees.removeWhere((id, t) => !identical(byId[id], t.$1));
+    _cyc.clear();
     if (storyId != null && !byId.containsKey(storyId)) {
       storyId = null;
       _clearLink();
@@ -263,13 +306,15 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return (nsel == null ? null : r.find(nsel!)) ?? r;
   }
 
-  /// The link the dock is about: the one tapped once, else the open one (not the headline).
+  /// The claim whose card is open.
   LinkNode? get selected {
     final r = root;
-    if (r == null) return null;
-    final id = lsel ?? nsel;
-    return id == null ? null : r.find(id);
+    if (r == null || lsel == null) return null;
+    return r.find(lsel!);
   }
+
+  /// A card is open over the map: a claim's, or the headline's.
+  bool get cardOpen => open && lens == Lens.map && trend == null && !mapOnly && (selected != null || hopen);
 
   Geo? get geo {
     final s = story, r = root, f = focus;
@@ -303,6 +348,55 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   int voicesOnStory(LinkNode root) => root.all.fold(0, (a, n) => a + clipsOn(n).length);
+
+  /// Live voices on a claim through the open filter; reported ones drop to the bottom.
+  List<LinkVoice> filteredVoices(LinkNode n) {
+    final L = [
+      for (final c in clipsOn(n))
+        if (c.state != ClipState.expired && (vfE == null || c.emo == vfE) && (vfS == null || c.st == vfS)) c,
+    ];
+    for (final c in L) {
+      c.myRep = store.reps.contains(c.id);
+    }
+    return [...L.where((c) => !c.sunk), ...L.where((c) => c.sunk)];
+  }
+
+  /// Feelings of every voice recorded on a claim (all claims for the headline), kept after
+  /// each voice is deleted.
+  Map<String, int> emoOf(LinkNode n) {
+    final out = {for (final e in emotions.keys) e: 0};
+    for (final x in n.root ? n.all.where((q) => !q.root) : [n]) {
+      x.emoBase.forEach((e, v) => out[e] = (out[e] ?? 0) + v);
+      for (final c in clipsOn(x)) {
+        if (c.state == ClipState.live && out.containsKey(c.emo)) out[c.emo] = out[c.emo]! + 1;
+      }
+    }
+    return out;
+  }
+
+  List<LinkVoice> _myLive(LinkNode n) => [
+    for (final c in _mine)
+      if (c.linkId == n.id && c.state != ClipState.failed && (c.state == ClipState.uploading || c.exp.isAfter(now))) c,
+  ];
+
+  /// Voices this reader can still add to a claim in this 30-minute window.
+  int voicesLeft(LinkNode n) => math.max(0, voiceLimit - _myLive(n).length);
+
+  /// Until the next free voice slot on a claim, in ms.
+  int nextVoiceIn(LinkNode n) {
+    final L = _myLive(n).map((c) => c.state == ClipState.uploading ? 30 * 60000 : c.exp.difference(now).inMilliseconds);
+    return L.isEmpty ? 0 : L.reduce(math.min);
+  }
+
+  /// One cycle of a headline's history.
+  CycleStat cycleOf(LinkNode root, int c) {
+    final key = '${root.id}|$c';
+    final hit = _cyc[key];
+    if (hit != null && identical(hit.$1, root)) return hit.$2;
+    final st = cycleStat(root, c, emoOf);
+    _cyc[key] = (root, st);
+    return st;
+  }
 
   /// Plays a tap sound, except while recording (the mic would pick it up).
   void _click(Sfx s) {
@@ -347,8 +441,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     lens = Lens.map;
     picker = false;
     zout = false;
+    mapOnly = false;
+    trend = null;
     pg.clear();
-    hday = histDays - 1;
+    hcyc = cycles - 1;
+    hcc = null;
+    hview = HistView.story;
     notifyListeners();
     _frame();
   }
@@ -379,26 +477,118 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   void setLens(Lens l) {
     stopMedia();
+    closeTrend();
     lens = l;
+    hcc = null;
     notifyListeners();
     _frame();
   }
 
-  void setHday(int d) {
-    hday = d;
+  void setHview(HistView v) {
+    hview = v;
+    hcc = null;
     notifyListeners();
+  }
+
+  void setHlayer(HLayer l) {
+    hlayer = l;
+    notifyListeners();
+  }
+
+  void setHcyc(int c) {
+    hcyc = c.clamp(0, cycles - 1);
+    notifyListeners();
+  }
+
+  /// Tapping a country on the history map shows its numbers; tapping it again hides them.
+  void pickHcc(String? c) {
+    hcc = hcc == c ? null : c;
+    notifyListeners();
+  }
+
+  /// From the month view to another live headline's history.
+  void openHistoryOf(String id) {
+    openStory(id);
+    lens = Lens.history;
+    hview = HistView.story;
+    notifyListeners();
+    _frame();
+  }
+
+  /// Hides every claim and panel, or brings them back.
+  void toggleMapOnly() {
+    mapOnly = !mapOnly;
+    if (mapOnly) {
+      attaching = false;
+      recPick = false;
+    }
+    notifyListeners();
+  }
+
+  /// Shows or hides claims with a status; "Not related" starts hidden.
+  void toggleStatus(Mark m) {
+    hidden.contains(m) ? hidden.remove(m) : hidden.add(m);
+    _click(Sfx.tap);
+    notifyListeners();
+  }
+
+  /* ---- what's trending ---- */
+
+  static const trendMs = 5200;
+
+  /// Story-style slides: the topic, then the five hottest claims. Each one advances by itself.
+  void openTrend() {
+    if (root == null) return;
+    stopMedia();
+    hopen = false;
+    mapOnly = false;
+    trend = 0;
+    _trendFocus();
+  }
+
+  void trendStep(int d) {
+    final r = root;
+    if (trend == null || r == null) return;
+    final n = math.min(5, trendList(r).length) + 1;
+    final t = trend! + d;
+    if (t >= n) {
+      closeTrend();
+      return;
+    }
+    trend = math.max(0, t);
+    _trendFocus();
+  }
+
+  void closeTrend() {
+    _trendT?.cancel();
+    if (trend == null) return;
+    trend = null;
+    notifyListeners();
+  }
+
+  /// Leaves the slides and opens a trending claim on the map.
+  void trendGo(String id) {
+    closeTrend();
+    tapLink(id);
+  }
+
+  void _trendFocus() {
+    final r = root;
+    if (r == null || trend == null) return;
+    final L = trendList(r);
+    nsel = trend == 0 || L.isEmpty ? null : L[math.min(trend!, L.length) - 1].id;
+    lsel = null;
+    notifyListeners();
+    _frame();
+    _trendT?.cancel();
+    if (!_test) _trendT = Timer(const Duration(milliseconds: trendMs), () => trendStep(1));
   }
 
   /// A tap on the globe itself: closes a selected link, or picks the nearest country with issues.
   void tapGlobe(double lat, double lng) {
     if (welcome) return;
     if (open) {
-      if (lsel != null) {
-        lsel = null;
-        ntab = DockTab.vote;
-        stopPlayback();
-        notifyListeners();
-      }
+      if (cardOpen && !rec.recording) closeCard();
       return;
     }
     String? best;
@@ -427,58 +617,81 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /* ---- links ---- */
 
-  /// First tap on a link selects it (its marks show); a second tap opens its own links.
+  /// Tapping a claim zooms into it, shows its own claims and opens its card on the map.
+  /// Tapping the headline opens its card.
   void tapLink(String id) {
     final r = root;
     final n = r?.find(id);
     if (r == null || n == null) return;
-    attaching = false;
     flash = null;
     if (n.root) {
-      goNode(null);
-      return;
-    }
-    if (id == nsel) {
-      if (lsel != null) {
-        lsel = null;
-        ntab = DockTab.vote;
+      if (nsel != null) {
+        goNode(null);
+      } else {
+        _click(Sfx.tap);
+        stopPlayback();
+        _resetCard();
+        hopen = !hopen;
         notifyListeners();
       }
       return;
     }
-    if (lsel != id) {
-      _click(Sfx.tap);
-      lsel = id;
-      ntab = DockTab.vote;
-      notifyListeners();
+    if (id == lsel) {
+      if (lmin) {
+        lmin = false;
+        notifyListeners();
+      }
       return;
     }
     goNode(id);
+    lsel = id;
+    notifyListeners();
   }
 
-  /// Opens a link's own links (null: the headline's) and zooms the map to it.
+  /// Shows a claim's own claims (null: the headline's) and zooms the map to it.
   void goNode(String? id) {
     _click(Sfx.open);
     stopPlayback();
     nsel = id;
-    lsel = null;
-    ntab = DockTab.vote;
-    attaching = false;
+    _resetCard();
+    hopen = false;
     notifyListeners();
     _frame();
   }
 
-  /// Opens the selected link's own links.
-  void deeper() {
-    if (lsel != null) goNode(lsel);
+  void _resetCard() {
+    lsel = null;
+    lmin = false;
+    otab = ClaimTab.vote;
+    attaching = false;
+    recPick = false;
+    recSt = null;
+    vfE = null;
+    vfS = null;
   }
 
-  /// Closes the selected link, or goes up one level.
+  /// Closes the open card; the claim's own claims stay around it.
+  void closeCard() {
+    if (rec.recording) rec.cancel();
+    stopPlayback();
+    _resetCard();
+    hopen = false;
+    notifyListeners();
+  }
+
+  /// One step back: a form, the open card, then up one level.
   void up() {
-    if (lsel != null) {
-      lsel = null;
-      ntab = DockTab.vote;
+    if (recPick) {
+      recPick = false;
       notifyListeners();
+      return;
+    }
+    if (attaching) {
+      attachClose();
+      return;
+    }
+    if (lsel != null || hopen) {
+      closeCard();
       return;
     }
     final n = focus;
@@ -486,18 +699,60 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     goNode(p == null || p.root ? null : p.id);
   }
 
-  void setNtab(DockTab t) {
-    ntab = t;
+  void setOtab(ClaimTab t) {
+    otab = t;
     stopPlayback();
     notifyListeners();
   }
 
-  /// Opens the voices on a link.
+  void setLmin(bool v) {
+    lmin = v;
+    if (v) stopPlayback();
+    notifyListeners();
+  }
+
+  /// Opens the voices on a claim.
   void showVoices(String id) {
-    if (id != nsel) lsel = id;
-    ntab = DockTab.voices;
+    if (lsel != id) {
+      if (nsel != id) {
+        goNode(id);
+      } else {
+        _resetCard();
+      }
+      lsel = id;
+    }
+    otab = ClaimTab.voices;
+    lmin = false;
     attaching = false;
     notifyListeners();
+  }
+
+  /// Only voices with this feeling (or status); the same one again clears it.
+  void setVfE(String? e) {
+    vfE = e == null || vfE == e ? null : e;
+    notifyListeners();
+  }
+
+  void setVfS(Mark? m) {
+    vfS = m == null || vfS == m ? null : m;
+    notifyListeners();
+  }
+
+  /// Reports a claim, or takes the report back. Nothing is deleted: enough reports sink it.
+  void reportClaim(String id) {
+    final n = root?.find(id);
+    if (n == null || n.root) return;
+    n.myRep = !n.myRep;
+    n.myRep ? store.reps.add(id) : store.reps.remove(id);
+    _saveLinks();
+    toast(n.myRep ? 'Reported. At $claimReportLimit reports it moves below the other claims.' : 'Report taken back.', Ic.alert);
+  }
+
+  void reportVoice(LinkVoice c) {
+    c.myRep = !c.myRep;
+    c.myRep ? store.reps.add(c.id) : store.reps.remove(c.id);
+    _saveLinks();
+    toast(c.myRep ? 'Reported. At $voiceReportLimit reports a voice drops to the bottom.' : 'Report taken back.', Ic.alert);
   }
 
   void nextPage(String id, int delta) {
@@ -524,8 +779,20 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  /// Opens the form to add a claim to the open claim, else to the claim whose claims are
+  /// showing, else to the headline. It opens inside that card.
   void attachOpen([Side? s]) {
     if (s != null) side = s;
+    if (lsel == null) {
+      if (nsel != null) {
+        lsel = nsel;
+      } else {
+        hopen = true;
+      }
+    }
+    lmin = false;
+    recPick = false;
+    mapOnly = false;
     attaching = true;
     notifyListeners();
   }
@@ -560,8 +827,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       _saveLinks();
       final parent = hit.parent!;
       nsel = parent.root ? null : parent.id;
-      lsel = null;
-      ntab = DockTab.vote;
+      _resetCard();
+      hopen = false;
       pg[parent.id] = sidePage(parent, hit.side, 0).all.indexOf(hit) ~/ perSide;
       _flash(hit.id);
       toast('Already on the map. Counted as +1 there.', Ic.link);
@@ -571,11 +838,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       _saveLinks();
       _trees.remove(st.id);
       nsel = to.root ? null : to.id;
-      lsel = null;
-      ntab = DockTab.vote;
+      _resetCard();
+      hopen = false;
       pg[to.id] = 0;
       _flash(id);
-      toast('Linked. Tap it to vote or add a voice.', Ic.link);
+      toast('Claim added. Tap it to vote or add a voice.', Ic.link);
     }
     notifyListeners();
     _frame();
@@ -593,9 +860,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   void _clearLink() {
     nsel = null;
-    lsel = null;
-    ntab = DockTab.vote;
-    attaching = false;
+    _resetCard();
+    hopen = false;
     flash = null;
   }
 
@@ -609,13 +875,40 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /* ---- recording and playback ---- */
 
   String? _recOn;
+  Mark? _recSt;
 
-  /// Records a 20-second voice on the selected link.
+  /// Before recording: pick the status to tag the voice with.
+  void recPickOpen() {
+    final n = selected;
+    if (n == null) return;
+    if (voicesLeft(n) == 0) {
+      toast('$voiceLimit voices on this claim in 30 minutes. Next one in ${mmss(nextVoiceIn(n))}.', Ic.clock);
+      return;
+    }
+    stopPlayback();
+    attaching = false;
+    recPick = true;
+    recSt = null;
+    notifyListeners();
+  }
+
+  void setRecSt(Mark m) {
+    recSt = m;
+    notifyListeners();
+  }
+
+  /// Records a 20-second voice on the open claim, tagged with the picked status.
   void recStart() {
     final n = selected;
     if (n == null || rec.recording) return;
+    if (voicesLeft(n) == 0) {
+      recPickOpen();
+      return;
+    }
     stopPlayback();
     _recOn = n.id;
+    _recSt = recSt;
+    recPick = false;
     attaching = false;
     notifyListeners();
     // The start beep plays first, so the recording doesn't pick it up.
@@ -636,7 +929,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       storyId: st.id,
       linkId: n.id,
       cc: home,
-      emo: emotionFor(n),
+      emo: emotionFor(_recSt, n.side),
+      st: _recSt,
       dur: math.max(1, (r.ms / 1000).round()),
       exp: DateTime.now().add(const Duration(minutes: 30)),
       cap: r.path == null ? 'Simulated clip: no microphone was available.' : '',
@@ -644,8 +938,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       mine: true,
     );
     _mine.insert(0, c);
-    if (n.id != nsel) lsel = n.id;
-    ntab = DockTab.voices;
+    lsel = n.id;
+    otab = ClaimTab.voices;
+    vfE = null;
+    vfS = null;
     notifyListeners();
     if (r.path != null) _upload(c);
   }
@@ -672,6 +968,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         country: c.cc,
         picks: const [],
         rater: rater,
+        status: c.st?.name,
         linkId: c.linkId,
         linkUrl: n?.url,
       );
@@ -709,7 +1006,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     try {
       if (c.path != null) File(c.path!).deleteSync();
     } catch (_) {}
-    toast('LinkVoice deleted.', Ic.x);
+    toast('Voice deleted.', Ic.x);
     notifyListeners();
   }
 
@@ -800,6 +1097,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _toastT?.cancel();
     _playT?.cancel();
     _flashT?.cancel();
+    _trendT?.cancel();
+    anchor.dispose();
     _playSub?.cancel();
     rec.dispose();
     _sfx.dispose();
