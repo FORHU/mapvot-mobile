@@ -44,7 +44,7 @@ void main() {
   testWidgets('render brand icons', (tester) async {
     final key = GlobalKey();
     final sources = {
-      for (final n in ['mapvot-mark', 'mapvot-app-icon', 'mapvot-app-icon-square', 'mapvot-adaptive-foreground'])
+      for (final n in ['mapvot-mark', 'mapvot-mark-white', 'mapvot-app-icon', 'mapvot-app-icon-square', 'mapvot-adaptive-foreground'])
         n: File('assets/brand/$n.svg').readAsStringSync(),
     };
 
@@ -78,16 +78,16 @@ void main() {
     addTearDown(tester.view.reset);
 
     for (final MapEntry(key: d, value: k) in _densities.entries) {
-      // legacy launcher icon (48 dp), adaptive foreground (108 dp), splash mark (96×112 dp)
+      // legacy launcher icon (48 dp), adaptive foreground (108 dp), splash mark (96 dp, white on teal)
       await render(sources['mapvot-app-icon']!, 48 * k, 48 * k, '$_android/mipmap-$d/ic_launcher.png');
       await render(sources['mapvot-adaptive-foreground']!, 108 * k, 108 * k, '$_android/mipmap-$d/ic_launcher_foreground.png');
-      await render(sources['mapvot-mark']!, 96 * k, 112 * k, '$_android/mipmap-$d/launch_image.png');
+      await render(sources['mapvot-mark-white']!, 96 * k, 96 * k, '$_android/mipmap-$d/launch_image.png');
     }
     for (final MapEntry(key: f, value: px) in _iosIcons.entries) {
       await render(sources['mapvot-app-icon-square']!, px.toDouble(), px.toDouble(), '$_ios/AppIcon.appiconset/$f');
     }
     for (final (f, k) in [('LaunchImage.png', 1.0), ('LaunchImage@2x.png', 2.0), ('LaunchImage@3x.png', 3.0)]) {
-      await render(sources['mapvot-mark']!, 96 * k, 112 * k, '$_ios/LaunchImage.imageset/$f');
+      await render(sources['mapvot-mark-white']!, 96 * k, 96 * k, '$_ios/LaunchImage.imageset/$f');
     }
   });
 }

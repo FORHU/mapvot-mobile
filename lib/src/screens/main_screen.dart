@@ -245,24 +245,29 @@ class _Welcome extends StatelessWidget {
   }
 }
 
-/// The MapVot logo: the pin mark and "Map" + "Vot", with "Vot" in lime on dark and
-/// deep teal on light (the theme accent), as the logo kit asks.
+/// The MapVot logo: the woven globe and "Map" + "Vot". The globe is Deep teal on light and
+/// Mist on dark, as the logo deck asks; "Vot" takes the theme accent.
 class Logo extends StatelessWidget {
   const Logo({super.key, this.size = 26});
 
-  /// Wordmark size; the pin is about 1.25× its cap height.
+  /// Wordmark size; the globe is about 1.15× its cap height.
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Semantics(
       label: 'MapVot',
       excludeSemantics: true,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SvgPicture.asset('assets/brand/mapvot-mark.svg', height: size * 1.15),
+          SvgPicture.asset(
+            'assets/brand/mapvot-mark.svg',
+            height: size * 1.15,
+            colorFilter: dark ? const ColorFilter.mode(Color(0xFFF2F6F7), BlendMode.srcIn) : null,
+          ),
           SizedBox(width: size * 0.3),
           Text.rich(
             TextSpan(
