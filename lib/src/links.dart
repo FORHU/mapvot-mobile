@@ -60,11 +60,22 @@ enum Mark {
 
   bool get doubt => this == misinfo || this == bias || this == lie;
 
+  /// Λ: the claim holds up.
+  bool get up => ups.contains(this);
+
   /// The six a voice can be tagged with (not "Not related").
   static const voice = [trust, accurate, rec, misinfo, bias, lie];
+
+  /// v3.1 verdict: Λ holds up, V falls. "Not related" is in neither.
+  static const ups = [trust, accurate, rec];
+  static const downs = [misinfo, bias, lie];
 }
 
 const noVoteColor = Color(0xFF8C969E);
+
+/// v3.1 verdict colours: teal for Λ holds up, slate for V falls.
+const holdsUpColor = Color(0xFF0B6477);
+const fallsColor = Color(0xFF5A6B78);
 
 enum Side {
   against('Against', Color(0xFFEE4B33)),
@@ -219,6 +230,10 @@ class LinkNode {
 
   int votes(Mark m) => (base[m] ?? 0) + (my == m ? 1 : 0);
   int get total => Mark.values.fold(0, (a, m) => a + votes(m));
+
+  /// Votes saying it holds up (Λ) and votes saying it falls (V).
+  int get upVotes => Mark.ups.fold(0, (a, m) => a + votes(m));
+  int get downVotes => Mark.downs.fold(0, (a, m) => a + votes(m));
 
   Mark? get top {
     if (total == 0) return null;

@@ -70,6 +70,74 @@ class EmoIcon extends StatelessWidget {
   Widget build(BuildContext context) => _line(_emotion[e] ?? _emotion['Sad']!, s, color ?? emotions[e] ?? noVoteColor);
 }
 
+/// v3.1: the A and V from the logo carry the vote. Λ ([up]) holds up or supports; V falls or is against.
+class AvGlyph extends StatelessWidget {
+  const AvGlyph(this.up, {super.key, this.s = 12, this.w = 3, required this.color});
+  final bool up;
+  final double s;
+  final double w;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SvgPicture.string(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="$w" '
+    'stroke-linecap="round" stroke-linejoin="round"><path d="${up ? 'M5 19 12 5l7 14' : 'M5 5l7 14 7-14'}"/></svg>',
+    width: s,
+    height: s,
+    colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+  );
+}
+
+/// The Λ/V tally every card shows: votes that say it holds up, and votes that say it falls.
+class AvTally extends StatelessWidget {
+  const AvTally(this.n, {super.key});
+  final LinkNode n;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget pill(bool up, int v) => Container(
+      height: 15,
+      padding: const EdgeInsets.symmetric(horizontal: 5),
+      decoration: BoxDecoration(color: up ? holdsUpColor : fallsColor, borderRadius: BorderRadius.circular(8)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AvGlyph(up, s: 9, w: 3.4, color: const Color(0xFFFFFFFF)),
+          const SizedBox(width: 2),
+          Text(
+            '$v',
+            style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Color(0xFFFFFFFF), height: 1.1),
+          ),
+        ],
+      ),
+    );
+    return Semantics(
+      label: '${n.upVotes} hold up, ${n.downVotes} fall',
+      child: ExcludeSemantics(
+        child: Row(mainAxisSize: MainAxisSize.min, children: [pill(true, n.upVotes), const SizedBox(width: 3), pill(false, n.downVotes)]),
+      ),
+    );
+  }
+}
+
+/// "Λ Support" or "V Against", in the side's colour.
+class SideTag extends StatelessWidget {
+  const SideTag(this.side, {super.key, required this.style, this.upper = false});
+  final Side side;
+  final TextStyle style;
+  final bool upper;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      AvGlyph(side == Side.support, s: (style.fontSize ?? 12) * 0.85, w: 3.4, color: style.color ?? side.color),
+      const SizedBox(width: 2),
+      Text(upper ? side.word.toUpperCase() : side.word, style: style),
+    ],
+  );
+}
+
 /// YouTube, TikTok, Facebook, X or news.
 class PlatIcon extends StatelessWidget {
   const PlatIcon(this.k, {super.key, this.s = 16});

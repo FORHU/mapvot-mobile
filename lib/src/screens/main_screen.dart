@@ -747,12 +747,38 @@ class _StatusFilter extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final p = context.p;
+    // v3.1: a Λ or V in front of each side shows or hides all three of its statuses.
+    Widget group(bool up) {
+      final on = (up ? Mark.ups : Mark.downs).any((m) => !app.hidden.contains(m));
+      return Semantics(
+        button: true,
+        toggled: on,
+        label: '${on ? 'Hide' : 'Show'} all claims that ${up ? 'hold up' : 'fall'}',
+        child: GestureDetector(
+          key: ValueKey('sfg-${up ? 'up' : 'dn'}'),
+          onTap: () => app.toggleGroup(up),
+          child: Opacity(
+            opacity: on ? 1 : 0.4,
+            child: Container(
+              width: 24,
+              height: 34,
+              margin: const EdgeInsets.symmetric(horizontal: 1),
+              decoration: BoxDecoration(color: up ? holdsUpColor : fallsColor, borderRadius: BorderRadius.circular(12)),
+              child: Center(child: AvGlyph(up, s: 15, w: 3.2, color: Colors.white)),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Glass(
       radius: 18,
       padding: const EdgeInsets.all(3),
       child: Row(
         children: [
-          for (final m in Mark.values)
+          for (final m in Mark.values) ...[
+            if (m == Mark.ups.first) group(true),
+            if (m == Mark.downs.first) group(false),
             Expanded(
               flex: m == Mark.unrel ? 6 : 10,
               child: Semantics(
@@ -794,6 +820,7 @@ class _StatusFilter extends StatelessWidget {
                 ),
               ),
             ),
+          ],
         ],
       ),
     );
@@ -1090,8 +1117,8 @@ class _TrendSheet extends StatelessWidget {
                 ),
               ),
               Text(' · ', style: body(11.5, c: p.muted)),
-              Text(
-                n.side.word,
+              SideTag(
+                n.side,
                 style: body(11.5, w: FontWeight.w800, c: n.side.color),
               ),
             ],

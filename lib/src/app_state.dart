@@ -113,6 +113,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Statuses whose claims are hidden (faded) on the map; "Not related" starts hidden.
   final Set<Mark> hidden = {Mark.unrel};
 
+  /// The vote just cast, so its button can send a Λ up or a V down.
+  ({String id, Mark m, int t})? vfx;
+
   /// Just the map: every claim and panel hidden.
   bool mapOnly = false;
 
@@ -532,6 +535,15 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  /// Shows or hides a whole side of the verdict: Λ (holds up) or V (falls).
+  void toggleGroup(bool up) {
+    final ks = up ? Mark.ups : Mark.downs;
+    final on = ks.any((m) => !hidden.contains(m));
+    on ? hidden.addAll(ks) : hidden.removeAll(ks);
+    _click(Sfx.tap);
+    notifyListeners();
+  }
+
   /* ---- what's trending ---- */
 
   static const trendMs = 5200;
@@ -772,8 +784,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     n.my = n.my == m ? null : m;
     if (n.my == null) {
       store.votes.remove(id);
+      vfx = null;
     } else {
       store.votes[id] = n.my!;
+      vfx = m == Mark.unrel ? null : (id: id, m: m, t: DateTime.now().millisecondsSinceEpoch);
     }
     _saveLinks();
     notifyListeners();

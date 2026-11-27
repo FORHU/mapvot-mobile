@@ -153,6 +153,13 @@ void main() {
         app.toggleStatus(Mark.lie);
         await _ok(tester, 'hide lie');
         expect(app.hidden, {Mark.unrel, Mark.lie});
+        // v3.1: V hides every status that falls; a second tap brings them all back
+        await tester.tap(find.byKey(const ValueKey('sfg-dn')));
+        await _ok(tester, 'hide V');
+        expect(app.hidden, {Mark.unrel, ...Mark.downs});
+        app.toggleGroup(false);
+        expect(app.hidden, {Mark.unrel});
+        app.toggleStatus(Mark.lie);
         app.toggleStatus(Mark.lie);
 
         // the headline grows into its card: who posted it, the cycle, feelings, sides, who joined
@@ -431,6 +438,23 @@ void main() {
       expect(lie.scale, lessThan(trust.scale));
       trust.my = Mark.trust;
       expect(trust.votes(Mark.trust), 51);
+
+      // v3.1 Λ/V tally: holds up = trust + accurate + recommended, falls = misinformed + bias + lie
+      final mixed = LinkNode(
+        id: 'm',
+        storyId: s.id,
+        parent: root,
+        kind: Kind.news,
+        side: Side.support,
+        outlet: 'o',
+        title: 't',
+        url: 'https://m.org',
+        from: 'PH',
+        base: {Mark.trust: 3, Mark.rec: 2, Mark.bias: 4, Mark.lie: 1, Mark.unrel: 9},
+      );
+      expect((mixed.upVotes, mixed.downVotes), (5, 5));
+      mixed.my = Mark.accurate;
+      expect((mixed.upVotes, mixed.downVotes), (6, 5));
     });
 
     test('statuses: off-topic and reported claims sink below the others', () {
