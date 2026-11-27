@@ -384,8 +384,8 @@ class ClaimPreview extends StatelessWidget {
                   style: body(8.5, w: FontWeight.w700, c: p.muted),
                 ),
               ),
-              Text(
-                n.side.word,
+              SideTag(
+                n.side,
                 style: body(8, w: FontWeight.w800, c: n.side.color),
               ),
             ],
@@ -402,6 +402,8 @@ class ClaimPreview extends StatelessWidget {
           const SizedBox(height: 4),
           Row(
             children: [
+              AvTally(n),
+              const SizedBox(width: 3),
               Flexible(child: StatusChip(n, small: true)),
               const SizedBox(width: 4),
               if (n.kids.isNotEmpty) ...[
@@ -494,8 +496,8 @@ class ClaimCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 5),
-            Text(
-              n.side.word,
+            SideTag(
+              n.side,
               style: body(12, w: FontWeight.w800, c: n.side.color),
             ),
             IconBtn(Ic.x, onTap: app.closeCard, label: 'Close', size: 32, iconSize: 14),
@@ -616,7 +618,9 @@ class _VoteTab extends StatelessWidget {
     final app = AppScope.of(context);
     final p = context.p;
     final tot = n.total == 0 ? 1 : n.total;
-    Widget btn(Mark m, {bool wide = false}) {
+    final fx = app.vfx;
+    final fxOn = fx != null && fx.id == n.id && DateTime.now().millisecondsSinceEpoch - fx.t < 900;
+    Widget btn(Mark m) {
       final on = n.my == m;
       final v = n.votes(m);
       final b = Semantics(
@@ -627,7 +631,7 @@ class _VoteTab extends StatelessWidget {
           key: ValueKey('vote-${m.name}'),
           onTap: () => app.vote(n.id, m),
           child: Container(
-            height: wide ? 30 : 44,
+            height: 44,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: on ? m.color : m.color.withValues(alpha: 0.08),
@@ -645,47 +649,111 @@ class _VoteTab extends StatelessWidget {
                 ),
                 Center(
                   child: ExcludeSemantics(
-                    child: wide
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              StatusIcon(m, s: 12, color: on ? Colors.white : m.color),
-                              const SizedBox(width: 5),
-                              Text(
-                                '${m.word} · $v',
-                                style: body(11, w: FontWeight.w800, c: on ? Colors.white : m.color),
-                              ),
-                            ],
-                          )
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '$v',
-                                style: body(13.5, w: FontWeight.w800, c: on ? Colors.white : p.fg, h: 1.1),
-                              ),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  StatusIcon(m, s: 9, color: on ? Colors.white : m.color),
-                                  const SizedBox(width: 2),
-                                  Text(
-                                    m.short,
-                                    maxLines: 1,
-                                    style: body(8.5, w: FontWeight.w800, c: on ? Colors.white : m.color),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$v',
+                          style: body(13.5, w: FontWeight.w800, c: on ? Colors.white : p.fg, h: 1.1),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            StatusIcon(m, s: 9, color: on ? Colors.white : m.color),
+                            const SizedBox(width: 2),
+                            Text(
+                              m.short,
+                              maxLines: 1,
+                              style: body(8.5, w: FontWeight.w800, c: on ? Colors.white : m.color),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
+                if (fxOn && fx.m == m)
+                  Positioned.fill(
+                    child: _AvFx(up: m.up, color: m.color, key: ValueKey(fx.t)),
+                  ),
               ],
             ),
           ),
         ),
       );
-      return wide ? b : Expanded(child: b);
+      return Expanded(child: b);
+    }
+
+    // Not related sits under the two rows as a small pill: it is neither verdict.
+    Widget unrel() {
+      const m = Mark.unrel;
+      final on = n.my == m;
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Semantics(
+          button: true,
+          selected: on,
+          label: '${m.word}: ${n.votes(m)} votes',
+          child: GestureDetector(
+            key: const ValueKey('vote-unrel'),
+            onTap: () => app.vote(n.id, m),
+            child: Container(
+              height: 24,
+              padding: const EdgeInsets.symmetric(horizontal: 9),
+              decoration: BoxDecoration(
+                color: on ? p.soft2 : null,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: p.line),
+              ),
+              child: ExcludeSemantics(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    StatusIcon(m, s: 10, color: on ? p.fg : p.muted),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${m.word} · ${n.votes(m)}',
+                      style: body(9.5, w: FontWeight.w700, c: on ? p.fg : p.muted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // v3.1: a Λ row (holds up) and a V row (falls), each led by its own tally.
+    Widget row(bool up) {
+      final ks = up ? Mark.ups : Mark.downs;
+      final sum = up ? n.upVotes : n.downVotes;
+      return Row(
+        children: [
+          Semantics(
+            label: '$sum ${up ? 'say it holds up' : 'say it falls'}',
+            child: ExcludeSemantics(
+              child: Container(
+                width: 40,
+                height: 44,
+                decoration: BoxDecoration(color: up ? holdsUpColor : fallsColor, borderRadius: BorderRadius.circular(9)),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    AvGlyph(up, s: 15, w: 3.2, color: Colors.white),
+                    const SizedBox(height: 1),
+                    Text(
+                      '$sum',
+                      style: body(10.5, w: FontWeight.w800, c: Colors.white, h: 1.1),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          for (final m in ks) ...[const SizedBox(width: 4), btn(m)],
+        ],
+      );
     }
 
     final rank = n.ranked.take(3).where((m) => n.votes(m) > 0).toList();
@@ -791,22 +859,52 @@ class _VoteTab extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        Row(
-          children: [
-            for (final m in Mark.values.take(3)) ...[btn(m), if (m != Mark.rec) const SizedBox(width: 4)],
-          ],
-        ),
+        row(true),
         const SizedBox(height: 4),
-        Row(
-          children: [
-            for (final m in Mark.values.skip(3).take(3)) ...[btn(m), if (m != Mark.lie) const SizedBox(width: 4)],
-          ],
-        ),
+        row(false),
         const SizedBox(height: 4),
-        btn(Mark.unrel, wide: true),
+        unrel(),
       ],
     );
   }
+}
+
+/// A vote sends a Λ up or a V down through its button, with a short glow.
+class _AvFx extends StatelessWidget {
+  const _AvFx({super.key, required this.up, required this.color});
+  final bool up;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 850),
+      curve: Curves.easeOut,
+      builder: (context, t, _) {
+        final o = t < 0.25 ? t / 0.25 : 1 - (t - 0.25) / 0.75;
+        final dy = (up ? 1 : -1) * (10 - 26 * t);
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: color.withValues(alpha: 0.35 * (1 - t)), width: 3),
+          ),
+          child: Center(
+            child: Opacity(
+              opacity: o.clamp(0, 1),
+              child: Transform.translate(
+                offset: Offset(0, dy),
+                child: Transform.scale(
+                  scale: 0.5 + 0.9 * t,
+                  child: AvGlyph(up, s: 22, w: 3.2, color: Colors.white),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 class _PostTab extends StatelessWidget {

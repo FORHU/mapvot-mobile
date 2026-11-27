@@ -16,6 +16,7 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Visibility, S
 import '../api.dart';
 import '../app_state.dart';
 import '../geo.dart';
+import '../glyphs.dart';
 import '../history.dart';
 import '../icons.dart';
 import '../links.dart';
@@ -1462,6 +1463,8 @@ class _Chip extends StatelessWidget {
               ]
             : [
                 if (against) ...[Icn(Ic.back, s: 12, w: 2.6, color: Colors.white), const SizedBox(width: 3)],
+                AvGlyph(!against, s: 11, w: 3.2, color: Colors.white),
+                const SizedBox(width: 3),
                 Text(
                   '${side!.word.toUpperCase()} · $count',
                   style: mono(9.5, w: FontWeight.w700, c: Colors.white, ls: 0.06),
