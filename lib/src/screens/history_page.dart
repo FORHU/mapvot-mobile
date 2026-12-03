@@ -47,13 +47,13 @@ class HistoryTop extends StatelessWidget {
                       'HISTORY · ${s.city.toUpperCase()}, ${s.cc}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: mono(9.5, w: FontWeight.w700, c: p.muted),
+                      style: mono(Fs.meta, w: FontWeight.w700, c: p.muted),
                     ),
                     Text(
                       s.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: body(13, w: FontWeight.w800, h: 1.25),
+                      style: body(Fs.body, w: FontWeight.w800, h: 1.25),
                     ),
                   ],
                 ),
@@ -112,7 +112,7 @@ class Segmented<T> extends StatelessWidget {
                         l,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: body(11.5, w: FontWeight.w700, c: v == value ? p.chipOnFg : p.muted),
+                        style: body(Fs.meta, w: FontWeight.w700, c: v == value ? p.chipOnFg : p.muted),
                       ),
                     ),
                   ),
@@ -149,7 +149,7 @@ class HistorySheet extends StatelessWidget {
                   : !loaded
                   ? 'Loading history…'
                   : 'No recorded history yet.',
-              style: body(12, c: context.p.muted),
+              style: body(Fs.meta, c: context.p.muted),
             ),
             if (failed) ...[const SizedBox(height: 8), Btn('Retry', onTap: () => app.loadHistory(s.id, s.cc), height: 30)],
           ],
@@ -203,7 +203,7 @@ class _Cycles extends StatelessWidget {
                   width: 58,
                   child: Text(
                     label,
-                    style: body(10.5, w: FontWeight.w800, c: p.muted),
+                    style: body(Fs.meta, w: FontWeight.w800, c: p.muted),
                   ),
                 ),
                 Expanded(
@@ -224,8 +224,8 @@ class _Cycles extends StatelessWidget {
                               children: [
                                 Dot(layerColor(e.key), size: 7),
                                 const SizedBox(width: 3),
-                                Text('${layerName(e.key)} ', style: body(10.5)),
-                                Text('${(e.value / t * 100).round()}%', style: body(10.5, w: FontWeight.w800)),
+                                Text('${layerName(e.key)} ', style: body(Fs.meta)),
+                                Text('${(e.value / t * 100).round()}%', style: body(Fs.meta, w: FontWeight.w800)),
                               ],
                             ),
                         ],
@@ -249,7 +249,7 @@ class _Cycles extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(cycleLabel(app, app.hcyc), style: body(13.5, w: FontWeight.w800)),
+              Text(cycleLabel(app, app.hcyc), style: body(Fs.body, w: FontWeight.w800)),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -257,7 +257,7 @@ class _Cycles extends StatelessWidget {
                   textAlign: TextAlign.right,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: body(11, c: p.muted),
+                  style: body(Fs.meta, c: p.muted),
                 ),
               ),
             ],
@@ -299,7 +299,7 @@ class _Cycles extends StatelessWidget {
                               child: Text(
                                 cycleShort(app, i),
                                 maxLines: 1,
-                                style: body(8.5, w: i == app.hcyc ? FontWeight.w800 : FontWeight.w600, c: p.muted),
+                                style: body(Fs.meta, w: i == app.hcyc ? FontWeight.w800 : FontWeight.w600, c: p.muted),
                               ),
                             ),
                           ],
@@ -320,7 +320,7 @@ class _Cycles extends StatelessWidget {
                     HLayer.claims => 'sides',
                     HLayer.voices => 'feelings',
                   }} by share. Tap one for its numbers.',
-                  style: body(10.5, c: p.muted, h: 1.35),
+                  style: body(Fs.meta, c: p.muted, h: 1.35),
                 ),
               ),
             ],
@@ -397,15 +397,15 @@ class _CountryInfo extends StatelessWidget {
               CcPill(cc),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(countryName(cc), style: body(13.5, w: FontWeight.w800)),
+                child: Text(countryName(cc), style: body(Fs.body, w: FontWeight.w800)),
               ),
               IconBtn(Ic.x, onTap: () => app.pickHcc(null), label: 'Close', size: 30, iconSize: 13),
             ],
           ),
-          Text('${fmtK(t)} $what · ${cycleLabel(app, app.hcyc)}', style: body(11, c: p.muted)),
+          Text('${fmtK(t)} $what · ${cycleLabel(app, app.hcyc)}', style: body(Fs.meta, c: p.muted)),
           const SizedBox(height: 6),
           if (t == 0)
-            Text('Nothing from here in this cycle.', style: body(11.5, c: p.muted))
+            Text('Nothing from here in this cycle.', style: body(Fs.meta, c: p.muted))
           else ...[
             ShareBar([for (final k in ks) (layerColor(k), (o[k]! * 100).round())]),
             const SizedBox(height: 5),
@@ -423,8 +423,8 @@ class _CountryInfo extends StatelessWidget {
                         _ => Dot(layerColor(k), size: 8),
                       },
                       const SizedBox(width: 3),
-                      Text('${layerName(k)} ', style: body(11)),
-                      Text('${(o[k]! / t * 100).round()}%', style: body(11, w: FontWeight.w800)),
+                      Text('${layerName(k)} ', style: body(Fs.meta)),
+                      Text('${(o[k]! / t * 100).round()}%', style: body(Fs.meta, w: FontWeight.w800)),
                     ],
                   ),
               ],
@@ -433,7 +433,7 @@ class _CountryInfo extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             'Activity · last 7 days',
-            style: body(10, w: FontWeight.w800, c: p.muted),
+            style: body(Fs.meta, w: FontWeight.w800, c: p.muted),
           ),
           const SizedBox(height: 3),
           SizedBox(
@@ -483,7 +483,7 @@ class _Month extends StatelessWidget {
                   '${countryName(s.cc)} · Last 30 days',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: body(13.5, w: FontWeight.w800),
+                  style: body(Fs.body, w: FontWeight.w800),
                 ),
               ),
               const SizedBox(width: 8),
@@ -493,7 +493,7 @@ class _Month extends StatelessWidget {
                   textAlign: TextAlign.right,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: body(11, c: p.muted),
+                  style: body(Fs.meta, c: p.muted),
                 ),
               ),
             ],
@@ -523,16 +523,16 @@ class _Month extends StatelessWidget {
                               x.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: body(11.5, w: FontWeight.w800),
+                              style: body(Fs.meta, w: FontWeight.w800),
                             ),
                             Text(
                               '${x.live ? 'Live · ' : ''}${x.days} active day${x.days == 1 ? '' : 's'} · ${fmtK(x.joined)} joined',
-                              style: body(10, c: x.live ? p.acc : p.muted),
+                              style: body(Fs.meta, c: x.live ? p.acc : p.muted),
                             ),
                             const SizedBox(height: 3),
                             Text(
                               '${x.firstAt.toLocal().month}/${x.firstAt.toLocal().day} – ${x.lastAt.toLocal().month}/${x.lastAt.toLocal().day}',
-                              style: body(10, c: p.muted),
+                              style: body(Fs.meta, c: p.muted),
                             ),
                           ],
                         ),
@@ -550,7 +550,7 @@ class _Month extends StatelessWidget {
                   L.isEmpty ? 'No headlines recorded in the last 30 days.' : 'Recorded activity from the last 30 days. Tap a live headline for its history.',
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: body(10.5, c: p.muted, h: 1.35),
+                  style: body(Fs.meta, c: p.muted, h: 1.35),
                 ),
               ),
             ],

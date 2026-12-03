@@ -6,17 +6,49 @@ import 'dart:ui' show Color;
 
 import 'models.dart';
 
+/* ---------------- tones ---------------- */
+
+/// Text and icons that sit on a filled [Tone] chip.
+const onFillLight = Color(0xFFF7FBFB);
+const onFillDark = Color(0xFF06111B);
+
+/// One data colour in three strengths.
+///
+/// [base] is for graphics: bars, dots, map markers and faint tints.
+/// [deep] is for text and filled chips in the light theme (at least 4.6:1 on the light surfaces and under [onFillLight]).
+/// [lite] is for text and filled chips in the dark theme (at least 4.8:1 on the dark surfaces and under [onFillDark]).
+class Tone {
+  const Tone(this.base, this.deep, this.lite);
+  final Color base, deep, lite;
+
+  /// Coloured text or icon on the page surface.
+  Color ink(bool dark) => dark ? lite : deep;
+
+  /// Background of a selected or filled chip.
+  Color fill(bool dark) => dark ? lite : deep;
+
+  /// Text or icon placed on [fill].
+  Color on(bool dark) => dark ? onFillDark : onFillLight;
+}
+
 /* ---------------- emotions ---------------- */
 
+const _neutralTone = Tone(Color(0xFF8C969E), Color(0xFF626B72), Color(0xFF8C969E));
+
 /// The six feelings a voice can carry, in display order.
-const emotions = <String, Color>{
-  'Angry': Color(0xFFE8553A),
-  'Sad': Color(0xFF4A78D4),
-  'Frustrated': Color(0xFFD6336C),
-  'Overwhelmed': Color(0xFF8B5CF6),
-  'Hopeful': Color(0xFF1FA97C),
-  'Happy': Color(0xFFE2AE2A),
+const emotionTones = <String, Tone>{
+  'Angry': Tone(Color(0xFFE8553A), Color(0xFFBF3A22), Color(0xFFEF5C40)),
+  'Sad': Tone(Color(0xFF4A78D4), Color(0xFF3F68BB), Color(0xFF5B8BE8)),
+  'Frustrated': Tone(Color(0xFFD6336C), Color(0xFFC32E62), Color(0xFFF35083)),
+  'Overwhelmed': Tone(Color(0xFF8B5CF6), Color(0xFF794DD9), Color(0xFF9975FC)),
+  'Hopeful': Tone(Color(0xFF1FA97C), Color(0xFF007A57), Color(0xFF1FA97C)),
+  'Happy': Tone(Color(0xFFE2AE2A), Color(0xFF876505), Color(0xFFE2AE2A)),
 };
+
+/// Graphic colour of each feeling.
+final emotions = <String, Color>{for (final e in emotionTones.entries) e.key: e.value.base};
+
+Tone emotionTone(String? e) => emotionTones[e] ?? _neutralTone;
 
 /// The API accepts all six feelings without changing their meaning.
 String toApiEmotion(String e) => e;
@@ -40,20 +72,23 @@ Map<Mark, int> savedMarks(Map<String, dynamic> json) => {for (final mark in Mark
 Map<String, int> savedFeelings(Map<String, dynamic> json) => {for (final e in emotions.keys) e: (json[e] as num? ?? 0).toInt()};
 
 enum Mark {
-  trust('Trust', 'Trust', Color(0xFF3E8EF7)),
-  accurate('Accurate', 'Accurate', Color(0xFF1FA97C)),
-  rec('Recommended', 'Recomm.', Color(0xFF8B6CF0)),
-  misinfo('Misinformed', 'Misinf.', Color(0xFFC99A10)),
-  bias('Bias', 'Bias', Color(0xFFE9792F)),
-  lie('Lie', 'Lie', Color(0xFFE8553A)),
+  trust('Trust', 'Trust', Tone(Color(0xFF3E8EF7), Color(0xFF1E68C4), Color(0xFF3E8EF7))),
+  accurate('Accurate', 'Accurate', Tone(Color(0xFF1FA97C), Color(0xFF007A57), Color(0xFF1FA97C))),
+  rec('Recommended', 'Recomm.', Tone(Color(0xFF8B6CF0), Color(0xFF7255CB), Color(0xFF9476FA))),
+  misinfo('Misinformed', 'Misinf.', Tone(Color(0xFFC99A10), Color(0xFF866507), Color(0xFFC99A10))),
+  bias('Bias', 'Bias', Tone(Color(0xFFE9792F), Color(0xFFAC5005), Color(0xFFE9792F))),
+  lie('Lie', 'Lie', Tone(Color(0xFFE8553A), Color(0xFFBF3A22), Color(0xFFEF5C40))),
 
   /// Off-topic: the claim sinks below the others instead of being deleted.
-  unrel('Not related', 'Not rel.', Color(0xFF8C969E));
+  unrel('Not related', 'Not rel.', _neutralTone);
 
-  const Mark(this.word, this.short, this.color);
+  const Mark(this.word, this.short, this.tone);
   final String word;
   final String short;
-  final Color color;
+  final Tone tone;
+
+  /// Graphic colour; use [tone] for text and filled chips.
+  Color get color => tone.base;
 
   bool get doubt => this == misinfo || this == bias || this == lie;
 
@@ -68,19 +103,24 @@ enum Mark {
   static const downs = [misinfo, bias, lie];
 }
 
+const noVoteTone = _neutralTone;
 const noVoteColor = Color(0xFF8C969E);
 
 /// v3.1 verdict colours: teal for Λ holds up, slate for V falls.
+/// Both are dark enough to carry [onFillLight] in either theme.
 const holdsUpColor = Color(0xFF0B6477);
 const fallsColor = Color(0xFF5A6B78);
 
 enum Side {
-  against('Against', Color(0xFFEE4B33)),
-  support('Support', Color(0xFF2F7FF0));
+  against('Against', Tone(Color(0xFFEE4B33), Color(0xFFC6311C), Color(0xFFF7543B))),
+  support('Support', Tone(Color(0xFF2F7FF0), Color(0xFF1E67CC), Color(0xFF3B8AFC)));
 
-  const Side(this.word, this.color);
+  const Side(this.word, this.tone);
   final String word;
-  final Color color;
+  final Tone tone;
+
+  /// Graphic colour; use [tone] for text.
+  Color get color => tone.base;
 }
 
 enum Kind {
@@ -235,7 +275,8 @@ class LinkNode {
     return Mark.values.reduce((a, b) => votes(b) > votes(a) ? b : a);
   }
 
-  Color get color => top?.color ?? noVoteColor;
+  Color get color => tone.base;
+  Tone get tone => top?.tone ?? noVoteTone;
 
   /// Share of votes for [m] (default: the top mark), 0..100.
   int pct([Mark? m]) {
@@ -572,7 +613,8 @@ class LinkVoice {
   int get reports => repBase + (myRep ? 1 : 0);
   bool get sunk => reports >= voiceReportLimit;
 
-  Color get color => state == ClipState.failed ? const Color(0xFFE8553A) : (emotions[emo] ?? noVoteColor);
+  Tone get tone => state == ClipState.failed ? emotionTones['Angry']! : emotionTone(emo);
+  Color get color => tone.base;
 }
 
 /// The feeling a voice carries. There's no emotion detection yet, so it follows the status

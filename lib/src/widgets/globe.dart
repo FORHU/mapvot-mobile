@@ -329,7 +329,7 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
           child: Text(
             'Mapbox token missing.\nRun with --dart-define=MAPBOX_TOKEN=pk.… (a public Mapbox token).',
             textAlign: TextAlign.center,
-            style: body(13, c: context.p.muted),
+            style: body(Fs.body, c: context.p.muted),
           ),
         ),
       );
@@ -799,7 +799,7 @@ class _Pin extends StatelessWidget {
               decoration: BoxDecoration(
                 color: color,
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 3),
+                border: Border.all(color: onFillLight.withValues(alpha: 0.9), width: 3),
                 boxShadow: [
                   if (selected) BoxShadow(color: color, spreadRadius: 2),
                   BoxShadow(color: color.withValues(alpha: 0.8), blurRadius: selected ? 24 : 16, spreadRadius: selected ? 6 : 2),
@@ -840,12 +840,12 @@ class _Cluster extends StatelessWidget {
               decoration: BoxDecoration(
                 color: color,
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 3),
+                border: Border.all(color: onFillLight.withValues(alpha: 0.9), width: 3),
                 boxShadow: [BoxShadow(color: color.withValues(alpha: 0.8), blurRadius: 22, spreadRadius: 4)],
               ),
               child: Text(
                 '$n',
-                style: mono(12, w: FontWeight.w800, c: Colors.white, ls: 0),
+                style: mono(Fs.meta, w: FontWeight.w800, c: onFillDark, ls: 0),
               ),
             ),
           ],
@@ -912,11 +912,11 @@ class _CountryCard extends StatelessWidget {
                       ? LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: [Color.lerp(c, Colors.white, 0.3)!, Color.lerp(c, const Color(0xFF0E1B26), 0.25)!],
+                          colors: [Color.lerp(c, onFillLight, 0.3)!, Color.lerp(c, const Color(0xFF0E1B26), 0.25)!],
                         )
                       : null,
                   boxShadow: const [BoxShadow(color: Color(0x8C000000), blurRadius: 30, offset: Offset(0, 14), spreadRadius: -10)],
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                  border: Border.all(color: onFillLight.withValues(alpha: 0.14)),
                 ),
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 350),
@@ -958,7 +958,7 @@ class _CountryCard extends StatelessWidget {
                   decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(4)),
                   child: Text(
                     s.cat.toUpperCase(),
-                    style: mono(8.5, w: FontWeight.w700, c: Colors.white, ls: 0.1),
+                    style: mono(Fs.meta, w: FontWeight.w700, c: onFillLight, ls: 0.1),
                   ),
                 ),
                 const Spacer(),
@@ -969,7 +969,7 @@ class _CountryCard extends StatelessWidget {
                   decoration: BoxDecoration(color: const Color(0x73000000), borderRadius: BorderRadius.circular(4)),
                   child: Text(
                     fmtS(s.sent),
-                    style: mono(8.5, w: FontWeight.w700, c: Colors.white, ls: 0),
+                    style: mono(Fs.meta, w: FontWeight.w700, c: onFillLight, ls: 0),
                   ),
                 ),
               ],
@@ -979,14 +979,14 @@ class _CountryCard extends StatelessWidget {
               '${s.city}, ${s.cc}'.toUpperCase(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: mono(8, c: Colors.white70, ls: 0.1),
+              style: mono(Fs.meta, c: onFillLight.withValues(alpha: 0.75), ls: 0.1),
             ),
             const SizedBox(height: 2),
             Text(
               s.title,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: display(12.5, c: Colors.white, h: 1.18).copyWith(shadows: const [Shadow(color: Color(0x99000000), blurRadius: 8)]),
+              style: display(Fs.body, c: onFillLight, h: 1.18).copyWith(shadows: const [Shadow(color: Color(0x99000000), blurRadius: 8)]),
             ),
           ],
         ),
@@ -1009,14 +1009,14 @@ class _CountryCard extends StatelessWidget {
                 '${name.toUpperCase()} · ${idx + 1}/${stories.length}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: mono(8, c: Colors.white70, ls: 0.1),
+                style: mono(Fs.meta, c: onFillLight.withValues(alpha: 0.75), ls: 0.1),
               ),
               const SizedBox(height: 2),
               Text(
                 s.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: display(11, c: Colors.white, h: 1.18),
+                style: display(Fs.meta, c: onFillLight, h: 1.18),
               ),
             ],
           ),
@@ -1032,7 +1032,7 @@ class _CountryCard extends StatelessWidget {
           margin: const EdgeInsets.only(left: 3),
           width: i == idx ? 12 : 5,
           height: 5,
-          decoration: BoxDecoration(color: i == idx ? Colors.white : Colors.white54, borderRadius: BorderRadius.circular(3)),
+          decoration: BoxDecoration(color: i == idx ? onFillLight : onFillLight.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(3)),
         ),
     ],
   );
@@ -1063,7 +1063,7 @@ class _Thumb extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color.lerp(c, Colors.white, 0.3)!, Color.lerp(c, const Color(0xFF0E1B26), 0.3)!],
+          colors: [Color.lerp(c, onFillLight, 0.3)!, Color.lerp(c, const Color(0xFF0E1B26), 0.3)!],
         ),
       ),
       child: s.imageUrl == null ? null : _Photo(s.imageUrl!),
@@ -1110,7 +1110,7 @@ class _HeadlineCard extends StatelessWidget {
                         s.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: body(10.5, w: FontWeight.w700, h: 1.22),
+                        style: body(Fs.meta, w: FontWeight.w700, h: 1.22),
                       ),
                       const SizedBox(height: 3),
                       Row(
@@ -1122,7 +1122,7 @@ class _HeadlineCard extends StatelessWidget {
                               '${moodWord(s.sent)} ${fmtS(s.sent)} · ${s.city}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: body(8.5, c: p.muted),
+                              style: body(Fs.meta, c: p.muted),
                             ),
                           ),
                         ],
@@ -1188,7 +1188,7 @@ class _LinkCard extends StatelessWidget {
     final lie = !n.root && n.top == Mark.lie;
     final bg = n.root
         ? (p.dark ? const Color(0xF20A1A28) : const Color(0xF2FFFFFF))
-        : Color.alphaBlend(k.withValues(alpha: 0.14), p.dark ? const Color(0xFF0E1F2C) : Colors.white);
+        : Color.alphaBlend(k.withValues(alpha: 0.14), p.dark ? const Color(0xFF0E1F2C) : onFillLight);
     final glow = focus || flash;
     final card = Container(
       width: n.root ? 140 : cardW,
@@ -1260,14 +1260,14 @@ class _LinkCard extends StatelessWidget {
           'HEADLINE · ${s.city.toUpperCase()}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: mono(8, c: p.acc, ls: 0.06),
+          style: mono(Fs.meta, c: p.acc, ls: 0.06),
         ),
         const SizedBox(height: 2),
         Text(
           s.title,
           maxLines: 4,
           overflow: TextOverflow.ellipsis,
-          style: body(11.5, w: FontWeight.w700, h: 1.22),
+          style: body(Fs.meta, w: FontWeight.w700, h: 1.22),
         ),
         const SizedBox(height: 4),
         EmoBar(e, h: 4),
@@ -1277,7 +1277,7 @@ class _LinkCard extends StatelessWidget {
             Dot(emotions[top]!, size: 7),
             const SizedBox(width: 4),
             Flexible(
-              child: Text('Feeling ${top.toLowerCase()} ${t == 0 ? 0 : (e[top]! / t * 100).round()}%', style: body(9, c: p.muted)),
+              child: Text('Feeling ${top.toLowerCase()} ${t == 0 ? 0 : (e[top]! / t * 100).round()}%', style: body(Fs.meta, c: p.muted)),
             ),
           ],
         ),
@@ -1295,7 +1295,7 @@ class _LinkCard extends StatelessWidget {
                 '+${hr.voices} voices · +${hr.votes} votes · 1 h',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: body(8.5, w: FontWeight.w700),
+                style: body(Fs.meta, w: FontWeight.w700),
               ),
             ),
           ],
@@ -1355,10 +1355,10 @@ class _HistTag extends StatelessWidget {
               const SizedBox(width: 4),
               Text(
                 text,
-                style: body(9.5, w: FontWeight.w800, c: color),
+                style: body(Fs.meta, w: FontWeight.w800, c: color),
               ),
               const SizedBox(width: 4),
-              Text(count >= 1000 ? '${(count / 1000).toStringAsFixed(1)}k' : '${count.round()}', style: body(9, c: p.muted)),
+              Text(count >= 1000 ? '${(count / 1000).toStringAsFixed(1)}k' : '${count.round()}', style: body(Fs.meta, c: p.muted)),
             ],
           ),
         ),
@@ -1416,7 +1416,7 @@ class _LinkDot extends StatelessWidget {
           decoration: BoxDecoration(
             color: color,
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2),
+            border: Border.all(color: onFillLight, width: 2),
             boxShadow: [BoxShadow(color: color, blurRadius: 12, spreadRadius: 2)],
           ),
         ),
@@ -1435,7 +1435,7 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = voices ? const Color(0xFF0E1B26) : side!.color;
+    final bg = voices ? const Color(0xFF0E1B26) : side!.tone.deep;
     final against = side == Side.against;
     final chip = Container(
       height: 24,
@@ -1449,22 +1449,22 @@ class _Chip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: voices
             ? [
-                Icn(Ic.mic, s: 12, w: 2.2, color: Colors.white),
+                Icn(Ic.mic, s: 12, w: 2.2, color: onFillLight),
                 const SizedBox(width: 4),
                 Text(
                   '$count voice${count == 1 ? '' : 's'}',
-                  style: body(10, w: FontWeight.w800, c: Colors.white),
+                  style: body(Fs.meta, w: FontWeight.w800, c: onFillLight),
                 ),
               ]
             : [
-                if (against) ...[Icn(Ic.back, s: 12, w: 2.6, color: Colors.white), const SizedBox(width: 3)],
-                AvGlyph(!against, s: 11, w: 3.2, color: Colors.white),
+                if (against) ...[Icn(Ic.back, s: 12, w: 2.6, color: onFillLight), const SizedBox(width: 3)],
+                AvGlyph(!against, s: 11, w: 3.2, color: onFillLight),
                 const SizedBox(width: 3),
                 Text(
                   '${side!.word.toUpperCase()} · $count',
-                  style: mono(9.5, w: FontWeight.w700, c: Colors.white, ls: 0.06),
+                  style: mono(Fs.meta, w: FontWeight.w700, c: onFillLight, ls: 0.06),
                 ),
-                if (!against) ...[const SizedBox(width: 3), Icn(Ic.chev, s: 12, w: 2.6, color: Colors.white)],
+                if (!against) ...[const SizedBox(width: 3), Icn(Ic.chev, s: 12, w: 2.6, color: onFillLight)],
               ],
       ),
     );
@@ -1508,7 +1508,7 @@ class _EmptyLink extends StatelessWidget {
                 Text(
                   text,
                   textAlign: TextAlign.center,
-                  style: body(10, w: FontWeight.w700, h: 1.25),
+                  style: body(Fs.meta, w: FontWeight.w700, h: 1.25),
                 ),
               ],
             ),
@@ -1537,7 +1537,7 @@ class _Pager extends StatelessWidget {
           width: 26,
           height: 26,
           child: Center(
-            child: Text(t, style: body(16, w: FontWeight.w800)),
+            child: Text(t, style: body(Fs.body, w: FontWeight.w800)),
           ),
         ),
       ),
@@ -1563,7 +1563,7 @@ class _Pager extends StatelessWidget {
                 decoration: BoxDecoration(color: i == page ? p.fg : p.soft2, borderRadius: BorderRadius.circular(3)),
               ),
           const SizedBox(width: 4),
-          Text('${page + 1}/$pages', style: mono(9.5, w: FontWeight.w700, ls: 0)),
+          Text('${page + 1}/$pages', style: mono(Fs.meta, w: FontWeight.w700, ls: 0)),
           btn('›', 'Next batch of links', onNext),
         ],
       ),

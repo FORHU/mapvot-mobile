@@ -137,7 +137,7 @@ class Btn extends StatelessWidget {
                 child: Text(
                   text,
                   overflow: TextOverflow.ellipsis,
-                  style: body(15, w: FontWeight.w700, c: fg),
+                  style: body(Fs.body, w: FontWeight.w700, c: fg),
                 ),
               ),
               if (ic != null && iconRight) ...[const SizedBox(width: 8), ic],
@@ -164,7 +164,7 @@ class Label extends StatelessWidget {
       spacing: 6,
       runSpacing: 4,
       children: [
-        Text(text.toUpperCase(), style: mono(10.5, c: context.p.muted, ls: 0.1)),
+        Text(text.toUpperCase(), style: mono(Fs.meta, c: context.p.muted, ls: 0.1)),
         ...trailing,
       ],
     ),
@@ -231,7 +231,7 @@ class ToastView extends StatelessWidget {
             Icn(t.icon, s: 16, w: 2.4, color: context.p.fg),
             const SizedBox(width: 8),
             Flexible(
-              child: Text(t.msg, style: body(13, w: FontWeight.w700)),
+              child: Text(t.msg, style: body(Fs.body, w: FontWeight.w700)),
             ),
           ],
         ),

@@ -69,12 +69,12 @@ class Pal extends ThemeExtension<Pal> {
     soft2: Color(0x1A0E1B26),
     line: Color(0x170E1B26),
     acc: Color(0xFF0B6477),
-    onAcc: Color(0xFFFFFFFF),
-    active: Color(0xFFFFFFFF),
+    onAcc: Color(0xFFF7FBFB),
+    active: Color(0xFFFBFDFD),
     activeFg: Color(0xFF0B6477),
     ring: Color(0xE6FFFFFF),
     chipOn: Color(0xFF0E1B26),
-    chipOnFg: Color(0xFFFFFFFF),
+    chipOnFg: Color(0xFFF7FBFB),
     warnBg: Color(0x21E2AE2A),
     warnLine: Color(0x80E2AE2A),
     warnFg: Color(0xFF6B4A00),
@@ -130,6 +130,26 @@ extension PalX on BuildContext {
 }
 
 /* ---------------- type ---------------- */
+
+/// Type scale: five steps about 1.27x apart, with an 11px floor so counts and
+/// labels stay readable on a phone. Use weight and colour, not in-between sizes,
+/// to separate roles within a step.
+abstract final class Fs {
+  /// Mono labels, counts, tags, chip text.
+  static const double meta = 11;
+
+  /// UI text, card titles, buttons.
+  static const double body = 14;
+
+  /// Panel headings, timers, large thumbnail text.
+  static const double title = 18;
+
+  /// Section headings.
+  static const double headline = 23;
+
+  /// The welcome headline.
+  static const double display = 30;
+}
 
 /// Tests turn this off: they can't download fonts.
 bool useGoogleFonts = true;
