@@ -93,12 +93,7 @@ class _MainScreenState extends State<MainScreen> {
             bottom: mq.padding.bottom + 16,
             child: Column(
               children: [
-                IconBtn(
-                  app.zout ? Ic.expand : Ic.globe,
-                  onTap: app.toggleZout,
-                  label: app.zout ? 'Zoom back in' : 'Zoom out to the whole globe',
-                  glass: true,
-                ),
+                IconBtn(app.zout ? Ic.expand : Ic.globe, onTap: app.toggleZout, label: app.zout ? 'Zoom back in' : 'Zoom out to the whole globe', glass: true),
                 const SizedBox(height: 10),
                 IconBtn(Ic.home, onTap: app.goHome, label: 'Fly to ${app.nameOf(app.home)}', glass: true),
               ],
@@ -491,9 +486,7 @@ class _CountryTop extends StatelessWidget {
     return _State(
       icon: Ic.pin,
       title: 'No issues in ${app.nameOf(app.cc)} yet today',
-      text: near.isEmpty
-          ? 'Headlines appear here as soon as outlets report a story.'
-          : 'Headlines appear here as soon as outlets report a story. Nearby:',
+      text: near.isEmpty ? 'Headlines appear here as soon as outlets report a story.' : 'Headlines appear here as soon as outlets report a story. Nearby:',
       child: Wrap(
         spacing: 6,
         runSpacing: 6,
@@ -580,54 +573,87 @@ class _Picker extends StatelessWidget {
         final d = app.ofCountry(b).length - app.ofCountry(a).length;
         return d != 0 ? d : app.nameOf(a).compareTo(app.nameOf(b));
       });
-    return Glass(
-      radius: 22,
-      padding: const EdgeInsets.all(8),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
-        child: GridView.builder(
-          shrinkWrap: true,
-          padding: EdgeInsets.zero,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisExtent: 44,
-            crossAxisSpacing: 4,
-            mainAxisSpacing: 4,
-          ),
-          itemCount: list.length,
-          itemBuilder: (_, i) {
-            final c = list[i];
-            final n = app.ofCountry(c).length;
-            final on = c == app.cc;
-            return Container(
-              decoration: BoxDecoration(color: on ? p.soft2 : null, borderRadius: BorderRadius.circular(14)),
-              child: Tap(
-                onTap: () => app.pickCountry(c),
-                radius: 14,
-                label: '${app.nameOf(c)}, ${n == 0 ? 'no issues yet' : '$n issues'}',
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context);
+        final columns = constraints.maxWidth >= 520 && scale.scale(13) <= 18 ? 2 : 1;
+        final rowHeight = math.max(56.0, scale.scale(13) * 2.4 + 16);
+        return Glass(
+          radius: 22,
+          padding: const EdgeInsets.all(8),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
                   child: Row(
                     children: [
-                      _CcTag(c, d: 28),
-                      const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          app.nameOf(c),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: body(13, w: FontWeight.w600),
-                        ),
+                        child: Text('Choose a country', style: body(14, w: FontWeight.w800)),
                       ),
-                      Text(n == 0 ? 'none yet' : '$n', style: body(11.5, c: p.muted)),
+                      IconBtn(Ic.x, onTap: app.togglePicker, label: 'Close country picker', size: 44, iconSize: 16),
                     ],
                   ),
                 ),
-              ),
-            );
-          },
-        ),
-      ),
+                Flexible(
+                  child: Scrollbar(
+                    child: GridView.builder(
+                      key: const ValueKey('country-picker-list'),
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        mainAxisExtent: rowHeight,
+                        crossAxisSpacing: 4,
+                        mainAxisSpacing: 4,
+                      ),
+                      itemCount: list.length,
+                      itemBuilder: (_, i) {
+                        final c = list[i];
+                        final n = app.ofCountry(c).length;
+                        final on = c == app.cc;
+                        return Semantics(
+                          selected: on,
+                          child: Container(
+                            key: ValueKey('country-option-$c'),
+                            decoration: BoxDecoration(color: on ? p.soft2 : null, borderRadius: BorderRadius.circular(14)),
+                            child: Tap(
+                              onTap: () => app.pickCountry(c),
+                              radius: 14,
+                              label: '${app.nameOf(c)}, ${n == 0 ? 'no issues yet' : '$n issues'}',
+                              child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Row(
+                                  children: [
+                                    _CcTag(c, d: 28),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        app.nameOf(c),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: body(13, w: FontWeight.w600),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(n == 0 ? 'No issues' : '$n', style: body(11.5, c: p.muted)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -795,10 +821,7 @@ class _StatusFilter extends StatelessWidget {
                   child: Container(
                     height: 34,
                     margin: const EdgeInsets.symmetric(horizontal: 1),
-                    decoration: BoxDecoration(
-                      color: app.hidden.contains(m) ? null : m.color.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+                    decoration: BoxDecoration(color: app.hidden.contains(m) ? null : m.color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
                     child: ExcludeSemantics(
                       child: Opacity(
                         opacity: app.hidden.contains(m) ? 0.45 : 1,
@@ -1043,6 +1066,7 @@ class _TrendSheet extends StatelessWidget {
       ),
     );
     InlineSpan feel(Map<String, int> e) {
+      if (sumOf(e) == 0) return const TextSpan(text: 'No voices yet');
       final t = math.max(1, sumOf(e)), top = topEmo(e);
       return TextSpan(
         children: [
@@ -1085,6 +1109,17 @@ class _TrendSheet extends StatelessWidget {
             ),
           ],
           k('How people feel', EmoBar(e), feel(e)),
+          if (L.isEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              app.trendingErrors.contains(s.id)
+                  ? 'Trending activity unavailable.'
+                  : !app.trendingData.containsKey(s.id)
+                  ? 'Loading trending activity…'
+                  : 'No trending claims yet.',
+              style: body(11, c: p.muted),
+            ),
+          ],
           k(
             'Which side the claims take',
             ShareBar([(Side.against.color, sc.against), (Side.support.color, sc.support)]),
@@ -1092,7 +1127,7 @@ class _TrendSheet extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'People are mostly ${topEmo(e).toLowerCase()}, and most claims push ${sc.against >= sc.support ? 'against' : 'in support of'} it.',
+            sumOf(e) == 0 ? 'No voices yet. Add your voice on a claim.' : 'Voices are mostly ${topEmo(e).toLowerCase()}.',
             style: body(12.5, w: FontWeight.w700, h: 1.35),
           ),
         ],
@@ -1154,7 +1189,6 @@ class _TrendSheet extends StatelessWidget {
                   style: body(12),
                 ),
               Text('in the last hour', style: body(10.5, c: p.muted)),
-              const SampleTag(),
             ],
           ),
           if (tm != null)
@@ -1174,7 +1208,7 @@ class _TrendSheet extends StatelessWidget {
           k('How people feel', EmoBar(e), feel(e)),
           const SizedBox(height: 8),
           Text(
-            '${tm == null ? 'No votes yet' : 'Most voters mark it ${tm.word.toLowerCase()}'}, and the voices sound mostly ${topEmo(e).toLowerCase()}.',
+            '${tm == null ? 'No votes yet' : 'Most voters mark it ${tm.word.toLowerCase()}'}. ${sumOf(e) == 0 ? 'No voices yet.' : 'Voices are mostly ${topEmo(e).toLowerCase()}.'}',
             style: body(12.5, w: FontWeight.w700, h: 1.35),
           ),
           const SizedBox(height: 10),

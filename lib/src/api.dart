@@ -5,7 +5,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'models.dart';
-import 'links.dart' show LinkVoice, fromApiEmotion, toApiEmotion;
+import 'history_data.dart';
+import 'links.dart' show LinkVoice, SideCount, emotions, fromApiEmotion, toApiEmotion;
 
 const apiUrl = String.fromEnvironment('MAPVOT_API_URL', defaultValue: 'https://api-dev.mapvot.com');
 const mapboxToken = String.fromEnvironment('MAPBOX_TOKEN');
@@ -15,6 +16,52 @@ class ClustersResult {
   ClustersResult(this.cycle, this.stories);
   final Cycle? cycle;
   final List<Story> stories;
+}
+
+/// Recorded activity on this headline's claims, without generated sample data.
+class HeadlineMetrics {
+  HeadlineMetrics({required this.feelings, required this.claims, required this.parts, required this.participants, required this.unknown, this.links});
+
+  final Map<String, int> feelings;
+  final SideCount claims;
+  final List<(String, double)> parts;
+  final int participants, unknown;
+  final List<Map<String, dynamic>>? links;
+
+  factory HeadlineMetrics.fromJson(Map<String, dynamic> linksBody, Map<String, dynamic> participantsBody) {
+    final feelings = {for (final e in emotions.keys) e: 0};
+    var support = 0, against = 0;
+    for (final link in linksBody['links'] as List) {
+      if (link['id'] is! String || link['url'] is! String || link['marks'] is! Map<String, dynamic> || link['adds'] is! num || link['reports'] is! num) {
+        throw const FormatException('Incomplete claim activity');
+      }
+      switch (link['stance']) {
+        case 'support':
+          support++;
+        case 'against':
+          against++;
+        default:
+          throw const FormatException('Unknown claim side');
+      }
+      for (final entry in (link['feelings'] as Map<String, dynamic>).entries) {
+        if (!emotions.containsKey(entry.key) && entry.key != 'Worried' && entry.key != 'Relieved') continue;
+        final e = fromApiEmotion(entry.key);
+        feelings[e] = feelings[e]! + (entry.value as num).toInt();
+      }
+    }
+    final parts = [
+      for (final country in participantsBody['countries'] as List)
+        if ((country['share'] as num) > 0) (country['countryCode'] as String, (country['share'] as num).toDouble()),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    return HeadlineMetrics(
+      feelings: feelings,
+      claims: SideCount(support, against),
+      parts: parts,
+      participants: (participantsBody['total'] as num).toInt(),
+      unknown: (participantsBody['unknown'] as num).toInt(),
+      links: (linksBody['links'] as List).cast<Map<String, dynamic>>(),
+    );
+  }
 }
 
 /// Public voice clips (GET /api/voices). [supported] is false when the API has no voice
@@ -74,6 +121,44 @@ class Api {
       }
     }
     return ClustersResult(Cycle.fromJson(body['cycle']), stories);
+  }
+
+  Future<HeadlineMetrics> headlineMetrics(String storyId) async {
+    final path = '/api/clusters/${Uri.encodeComponent(storyId)}';
+    final responses = await Future.wait([
+      _c.get(_u('$path/links')).timeout(const Duration(seconds: 10)),
+      _c.get(_u('$path/participants')).timeout(const Duration(seconds: 10)),
+    ]);
+    for (final response in responses) {
+      if (response.statusCode != 200) throw Exception('HTTP ${response.statusCode}');
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      if (body['clusterId'] != storyId) throw const FormatException('Wrong headline activity');
+    }
+    return HeadlineMetrics.fromJson(jsonDecode(responses[0].body) as Map<String, dynamic>, jsonDecode(responses[1].body) as Map<String, dynamic>);
+  }
+
+  Future<List<CycleStat>> history(String storyId) async {
+    final response = await _c.get(_u('/api/clusters/${Uri.encodeComponent(storyId)}/cycles', {'days': '7'})).timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) throw Exception('HTTP ${response.statusCode}');
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    if (body['clusterId'] != storyId) throw const FormatException('Wrong headline history');
+    return [for (final row in body['cycles'] as List) CycleStat.fromJson(row as Map<String, dynamic>)]..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+  }
+
+  Future<List<Map<String, dynamic>>> trending(String storyId) async {
+    final response = await _c.get(_u('/api/clusters/${Uri.encodeComponent(storyId)}/trending', {'limit': '5'})).timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) throw Exception('HTTP ${response.statusCode}');
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    if (body['clusterId'] != storyId) throw const FormatException('Wrong headline activity');
+    return (body['links'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<List<MonthRow>> month(String country) async {
+    final response = await _c.get(_u('/api/countries/${Uri.encodeComponent(country)}/month', {'days': '30'})).timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) throw Exception('HTTP ${response.statusCode}');
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    if (body['countryCode'] != country) throw const FormatException('Wrong country history');
+    return [for (final row in body['issues'] as List) MonthRow.fromJson(row as Map<String, dynamic>)];
   }
 
   /// Every public clip from the last 30 minutes, newest first.

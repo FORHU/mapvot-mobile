@@ -15,6 +15,7 @@ import 'package:uuid/uuid.dart';
 
 import 'api.dart';
 import 'geo.dart';
+import 'history_data.dart';
 import 'icons.dart';
 import 'links.dart';
 import 'models.dart';
@@ -52,14 +53,14 @@ abstract class GlobeHandle {
 }
 
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
-  AppState() {
+  AppState() : _api = Api() {
     WidgetsBinding.instance.addObserver(this);
     _init();
   }
 
   /// For widget tests: no storage, network, audio or timers; feed stories with [debugSeed].
   @visibleForTesting
-  AppState.test() {
+  AppState.test({Api? api}) : _api = api ?? Api() {
     _test = true;
     rater = '00000000-0000-4000-8000-000000000000';
     loading = false;
@@ -67,7 +68,84 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _test = false;
-  final _api = Api();
+  final Api _api;
+  bool _disposed = false;
+  final Map<String, HeadlineMetrics> headlineMetrics = {};
+  final Set<String> headlineLoading = {};
+  final Set<String> headlineErrors = {};
+  final Map<String, List<Map<String, dynamic>>> trendingData = {};
+  final Set<String> trendingErrors = {};
+  final Set<String> _trendingLoading = {};
+
+  Future<void> loadTrending(String id) async {
+    if (_disposed || !_trendingLoading.add(id)) return;
+    try {
+      final data = await _api.trending(id);
+      if (_disposed) return;
+      trendingData[id] = data;
+      trendingErrors.remove(id);
+      _trees.remove(id);
+    } catch (_) {
+      if (_disposed) return;
+      trendingData.remove(id);
+      trendingErrors.add(id);
+      _trees.remove(id);
+    } finally {
+      if (!_disposed) {
+        _trendingLoading.remove(id);
+        notifyListeners();
+      }
+    }
+  }
+
+  final Map<String, List<CycleStat>> histories = {};
+  final Map<String, List<MonthRow>> months = {};
+  final Set<String> historyLoading = {};
+  final Set<String> historyErrors = {};
+  int get historyCount => histories[storyId]?.length ?? 0;
+
+  Future<void> loadHistory(String id, String country) async {
+    if (_disposed || !historyLoading.add(id)) return;
+    historyErrors.remove(id);
+    notifyListeners();
+    try {
+      final results = await Future.wait<Object>([_api.history(id), _api.month(country)]);
+      if (_disposed) return;
+      histories[id] = results[0] as List<CycleStat>;
+      months[country] = results[1] as List<MonthRow>;
+      if (storyId == id) hcyc = math.max(0, historyCount - 1);
+    } catch (_) {
+      if (_disposed) return;
+      historyErrors.add(id);
+    } finally {
+      if (!_disposed) {
+        historyLoading.remove(id);
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> loadHeadlineMetrics(String id) async {
+    if (_disposed || !headlineLoading.add(id)) return;
+    headlineErrors.remove(id);
+    notifyListeners();
+    try {
+      final metrics = await _api.headlineMetrics(id);
+      if (_disposed) return;
+      headlineMetrics[id] = metrics;
+      _trees.remove(id);
+      if (!_test) unawaited(loadTrending(id));
+    } catch (_) {
+      if (_disposed) return;
+      headlineErrors.add(id);
+    } finally {
+      if (!_disposed) {
+        headlineLoading.remove(id);
+        notifyListeners();
+      }
+    }
+  }
+
   // Created on first use, so tests never touch the audio plugin.
   late final _player = AudioPlayer();
   SharedPreferences? _sp;
@@ -139,8 +217,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   HistView hview = HistView.story;
   HLayer hlayer = HLayer.votes;
 
-  /// Cycle picked on the history scrubber, 0..[cycles]-1 (the last is now).
-  int hcyc = cycles - 1;
+  /// Index in the API's recorded cycles, oldest first.
+  int hcyc = 0;
 
   /// Country tapped on the history map.
   String? hcc;
@@ -164,13 +242,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, (Story, LinkNode)> _trees = {};
   final List<LinkVoice> _mine = [];
   List<LinkVoice> _pub = const [];
-  final Map<String, (int, List<LinkVoice>)> _samples = {};
   String? playing;
   late final Recorder rec = Recorder(_recorded);
   final _sfx = Sounds();
 
-  Timer? _tick, _poll, _voicePoll, _toastT, _playT, _flashT, _trendT;
-  final Map<String, (LinkNode, CycleStat)> _cyc = {};
+  Timer? _tick, _poll, _voicePoll, _toastT, _flashT, _trendT;
   StreamSubscription<PlayerState>? _playSub;
 
   static const _prefsKey = 'mapvot:prefs';
@@ -197,7 +273,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
     _poll = Timer.periodic(const Duration(seconds: 60), (_) => load());
-    _voicePoll = Timer.periodic(const Duration(seconds: 30), (_) => loadVoices());
+    _voicePoll = Timer.periodic(const Duration(seconds: 30), (_) {
+      loadVoices();
+      if (storyId != null) loadHeadlineMetrics(storyId!);
+    });
     _playSub = _player.playerStateStream.listen((s) {
       if (s.processingState == ProcessingState.completed) {
         playing = null;
@@ -221,6 +300,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       load();
       loadVoices();
+      if (storyId != null) loadHeadlineMetrics(storyId!);
     }
   }
 
@@ -261,7 +341,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     byId = {for (final x in stories) x.id: x};
     // Keep a tree while its story is unchanged, so its pages and selection stay put.
     _trees.removeWhere((id, t) => !identical(byId[id], t.$1));
-    _cyc.clear();
     if (storyId != null && !byId.containsKey(storyId)) {
       storyId = null;
       _clearLink();
@@ -295,7 +374,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (s == null) return null;
     final t = _trees[id];
     if (t != null && identical(t.$1, s)) return t.$2;
-    final root = buildTree(s, store);
+    final root = buildTree(s, store, links: headlineMetrics[id]?.links);
+    for (final row in trendingData[id] ?? <Map<String, dynamic>>[]) {
+      final n = root.find((row['link'] as Map)['id'] as String);
+      if (n == null) continue;
+      final hour = row['hour'] as Map;
+      n.hour = Activity((hour['votes'] as num).toInt(), (hour['voices'] as num).toInt(), (hour['links'] as num).toInt());
+      n.rising = row['rising'] as bool;
+    }
     _trees[id] = (s, root);
     return root;
   }
@@ -327,27 +413,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /* ---- voices on links ---- */
 
-  List<LinkVoice> _sampleFor(LinkNode root) {
-    final slot = now.millisecondsSinceEpoch ~/ 600000;
-    final c = _samples[root.id];
-    if (c != null && c.$1 == slot) return c.$2;
-    final L = sampleClips(root, now);
-    _samples[root.id] = (slot, L);
-    return L;
-  }
-
-  /// Voices on a link: the reader's own first (expired ones stay, marked), then public
-  /// clips, then sample clips still alive.
+  /// Voices on a link: the reader's recordings, then actual public clips.
   List<LinkVoice> clipsOn(LinkNode n) {
     if (n.root) return const [];
-    final r = tree(n.storyId);
     final mine = _mine.where((c) => c.linkId == n.id);
     final ids = {for (final c in mine) c.id};
-    return [
-      ...mine,
-      ..._pub.where((c) => c.linkId == n.id && !ids.contains(c.id) && c.exp.isAfter(now)),
-      if (r != null) ..._sampleFor(r).where((c) => c.linkId == n.id && c.exp.isAfter(now)),
-    ];
+    return [...mine, ..._pub.where((c) => c.linkId == n.id && !ids.contains(c.id) && c.exp.isAfter(now))];
   }
 
   int voicesOnStory(LinkNode root) => root.all.fold(0, (a, n) => a + clipsOn(n).length);
@@ -370,6 +441,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final out = {for (final e in emotions.keys) e: 0};
     for (final x in n.root ? n.all.where((q) => !q.root) : [n]) {
       x.emoBase.forEach((e, v) => out[e] = (out[e] ?? 0) + v);
+      if (x.persisted) continue; // Saved cumulative totals already include public clips.
       for (final c in clipsOn(x)) {
         if (c.state == ClipState.live && out.containsKey(c.emo)) out[c.emo] = out[c.emo]! + 1;
       }
@@ -392,13 +464,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// One cycle of a headline's history.
-  CycleStat cycleOf(LinkNode root, int c) {
-    final key = '${root.id}|$c';
-    final hit = _cyc[key];
-    if (hit != null && identical(hit.$1, root)) return hit.$2;
-    final st = cycleStat(root, c, emoOf);
-    _cyc[key] = (root, st);
-    return st;
+  CycleStat? cycleOf(LinkNode root, int c) {
+    final saved = histories[root.storyId];
+    return saved == null || c < 0 || c >= saved.length ? null : saved[c];
   }
 
   /// Plays a tap sound, except while recording (the mic would pick it up).
@@ -441,13 +509,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     welcome = false;
     cc = s.cc;
     storyId = id;
+    if (!_test) unawaited(loadHeadlineMetrics(id));
     lens = Lens.map;
     picker = false;
     zout = false;
     mapOnly = false;
     trend = null;
     pg.clear();
-    hcyc = cycles - 1;
+    hcyc = math.max(0, historyCount - 1);
     hcc = null;
     hview = HistView.story;
     notifyListeners();
@@ -483,6 +552,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     closeTrend();
     lens = l;
     hcc = null;
+    if (l == Lens.history && story != null && !_test) unawaited(loadHistory(story!.id, story!.cc));
     notifyListeners();
     _frame();
   }
@@ -499,7 +569,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void setHcyc(int c) {
-    hcyc = c.clamp(0, cycles - 1);
+    hcyc = c.clamp(0, math.max(0, historyCount - 1));
     notifyListeners();
   }
 
@@ -513,6 +583,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   void openHistoryOf(String id) {
     openStory(id);
     lens = Lens.history;
+    if (story != null && !_test) unawaited(loadHistory(story!.id, story!.cc));
     hview = HistView.story;
     notifyListeners();
     _frame();
@@ -551,6 +622,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Story-style slides: the topic, then the five hottest claims. Each one advances by itself.
   void openTrend() {
     if (root == null) return;
+    if (!_test && storyId != null) unawaited(loadTrending(storyId!));
     stopMedia();
     hopen = false;
     mapOnly = false;
@@ -927,7 +999,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
     // The start beep plays first, so the recording doesn't pick it up.
     _sfx.play(Sfx.recStart);
-    Future.delayed(Duration(milliseconds: Sounds.enabled ? Sounds.startMs + 60 : 0), rec.start);
+    Future.delayed(Duration(milliseconds: Sounds.enabled ? Sounds.startMs + 60 : 0), () async {
+      if (_disposed || _recOn != n.id) return;
+      try {
+        await rec.start();
+      } catch (_) {
+        if (_disposed) return;
+        _recOn = null;
+        toast('Could not record. Allow microphone access and try again.', Ic.mic);
+      }
+    });
   }
 
   void recStop() => rec.stop();
@@ -938,6 +1019,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final st = story;
     _sfx.play(Sfx.recStop);
     if (n == null || st == null) return;
+    if (r.path == null && !_test) {
+      toast('No audio was recorded. Please try again.', Ic.mic);
+      return;
+    }
     final c = LinkVoice(
       id: 'me-${DateTime.now().millisecondsSinceEpoch}',
       storyId: st.id,
@@ -998,6 +1083,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         ..prog = 1;
       _sfx.play(Sfx.posted);
       toast('Posted. It disappears in 30 minutes.', Ic.mic);
+      unawaited(loadHeadlineMetrics(c.storyId));
     } else {
       c.state = ClipState.failed;
       _sfx.play(Sfx.failed);
@@ -1027,7 +1113,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   bool _playerUsed = false;
 
   void stopPlayback() {
-    _playT?.cancel();
     if (_playerUsed) _player.stop();
     if (playing != null) {
       playing = null;
@@ -1038,7 +1123,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> play(LinkVoice c) async {
     final was = playing;
     stopPlayback();
-    if (was == c.id || c.state != ClipState.live) return;
+    if (was == c.id || c.state != ClipState.live || (c.path == null && c.url == null)) return;
     playing = c.id;
     notifyListeners();
     if (c.path != null || c.url != null) {
@@ -1058,14 +1143,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
           notifyListeners();
         }
       }
-    } else {
-      // Sample clips have no audio; the waveform plays for the clip's length.
-      _playT = Timer(Duration(seconds: c.dur), () {
-        if (playing == c.id) {
-          playing = null;
-          notifyListeners();
-        }
-      });
     }
   }
 
@@ -1104,12 +1181,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
     _poll?.cancel();
     _voicePoll?.cancel();
     _toastT?.cancel();
-    _playT?.cancel();
     _flashT?.cancel();
     _trendT?.cancel();
     anchor.dispose();

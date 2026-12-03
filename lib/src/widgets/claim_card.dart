@@ -12,7 +12,7 @@ import '../glyphs.dart';
 import '../icons.dart';
 import '../links.dart';
 import '../models.dart';
-import '../sample.dart' show seeded;
+import '../visual_utils.dart' show visualRandom;
 import '../theme.dart';
 import 'parts.dart';
 
@@ -102,7 +102,9 @@ class FeelLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final t = sumOf(e), top = topEmo(e);
+    final t = sumOf(e);
+    if (t == 0) return Text('No voices yet', style: body(11, c: p.muted));
+    final top = topEmo(e);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -166,18 +168,31 @@ const _partCol = [Color(0xFF0B6477), Color(0xFFE2AE2A), Color(0xFF8C6CE0), Color
 
 /// Where the people on a headline are from, to expose campaigns and foreign influence.
 class WhoJoined extends StatelessWidget {
-  const WhoJoined(this.parts, {super.key});
+  const WhoJoined(this.parts, {super.key, this.unknown = 0});
   final List<(String, double)> parts;
+  final int unknown;
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
     final top = parts.take(3).toList();
+    if (top.isEmpty) {
+      return Wrap(
+        spacing: 8,
+        children: [
+          Text(
+            'Who joined',
+            style: body(10.5, w: FontWeight.w800, c: p.muted),
+          ),
+          Text(unknown > 0 ? 'Country not shared: $unknown' : 'No participants yet', style: body(10.5, c: p.muted)),
+        ],
+      );
+    }
     final rest = parts.skip(3).fold<double>(0, (a, x) => a + x.$2);
     String pc(double v) => v < 0.01 ? '<1%' : '${(v * 100).round()}%';
     final seg = [for (var i = 0; i < top.length; i++) (_partCol[i], (top[i].$2 * 1000).round()), if (rest > 0) (_partCol[3], (rest * 1000).round())];
     return Semantics(
-      label: 'Who joined: ${[for (final x in top) '${countryName(x.$1)} ${pc(x.$2)}'].join(', ')}',
+      label: 'Who joined: ${[for (final x in top) '${countryName(x.$1)} ${pc(x.$2)}'].join(', ')}${unknown > 0 ? '. Country not shared: $unknown' : ''}',
       child: ExcludeSemantics(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -195,7 +210,7 @@ class WhoJoined extends StatelessWidget {
                 ),
                 for (var i = 0; i < top.length; i++) _dot(_partCol[i], '${countryName(top[i].$1)} ${pc(top[i].$2)}', p),
                 if (rest > 0) _dot(_partCol[3], 'Others ${pc(rest)}', p),
-                const SampleTag(),
+                if (unknown > 0) Text('Country not shared: $unknown', style: body(10.5, c: p.muted)),
               ],
             ),
           ],
@@ -204,13 +219,14 @@ class WhoJoined extends StatelessWidget {
     );
   }
 
-  Widget _dot(Color c, String t, Pal p) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Dot(c, size: 7),
-      const SizedBox(width: 3),
-      Text(t, style: body(10.5, w: FontWeight.w700)),
-    ],
+  Widget _dot(Color c, String t, Pal p) => Text.rich(
+    TextSpan(
+      children: [
+        WidgetSpan(alignment: PlaceholderAlignment.middle, child: Dot(c, size: 7)),
+        TextSpan(text: ' $t'),
+      ],
+    ),
+    style: body(10.5, w: FontWeight.w700),
   );
 }
 
@@ -259,29 +275,19 @@ class ClaimThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final r = seeded('${n.id}th');
-    final photo = s.imageUrl != null && r() < 0.4;
-    final ax = r() * 2 - 1, ay = r() * 2 - 1;
+    final r = visualRandom('${n.id}th');
     final hue = n.side == Side.support ? 200 + r() * 60 : (r() * 40 + (r() < 0.5 ? 0 : 330)) % 360;
     final h2 = (hue + 30 + r() * 40) % 360;
-    final bg = photo
-        ? null
-        : BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment(r() * 2 - 1, -1),
-              radius: 1.2,
-              colors: [HSLColor.fromAHSL(0.9, hue, 0.7, 0.52).toColor(), Colors.transparent],
-            ),
-          );
-    final base = photo
-        ? null
-        : BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [HSLColor.fromAHSL(1, h2, 0.55, 0.30).toColor(), HSLColor.fromAHSL(1, (hue + 180) % 360, 0.35, 0.14).toColor()],
-            ),
-          );
+    final bg = BoxDecoration(
+      gradient: RadialGradient(center: Alignment(r() * 2 - 1, -1), radius: 1.2, colors: [HSLColor.fromAHSL(0.9, hue, 0.7, 0.52).toColor(), Colors.transparent]),
+    );
+    final base = BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [HSLColor.fromAHSL(1, h2, 0.55, 0.30).toColor(), HSLColor.fromAHSL(1, (hue + 180) % 360, 0.35, 0.14).toColor()],
+      ),
+    );
     return ClipRRect(
       borderRadius: BorderRadius.circular(big ? 12 : 8),
       child: SizedBox(
@@ -289,17 +295,8 @@ class ClaimThumb extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (photo)
-              Image.network(
-                s.imageUrl!,
-                fit: BoxFit.cover,
-                alignment: Alignment(ax, ay),
-                errorBuilder: (_, _, _) => ColoredBox(color: Side.support.color.withValues(alpha: 0.5)),
-              )
-            else ...[
-              DecoratedBox(decoration: base!),
-              DecoratedBox(decoration: bg!),
-            ],
+            DecoratedBox(decoration: base),
+            DecoratedBox(decoration: bg),
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x0D000000), Color(0xA6000000)]),
@@ -374,7 +371,7 @@ class ClaimPreview extends StatelessWidget {
           const SizedBox(height: 4),
           Row(
             children: [
-              CcPill(n.from),
+              if (n.from.isNotEmpty) CcPill(n.from),
               const SizedBox(width: 3),
               Expanded(
                 child: Text(
@@ -476,7 +473,7 @@ class ClaimCard extends StatelessWidget {
           children: [
             PlatIcon(n.kind, s: 18),
             const SizedBox(width: 5),
-            CcPill(n.from),
+            if (n.from.isNotEmpty) CcPill(n.from),
             const SizedBox(width: 5),
             Expanded(
               child: Text(
@@ -500,7 +497,7 @@ class ClaimCard extends StatelessWidget {
               n.side,
               style: body(12, w: FontWeight.w800, c: n.side.color),
             ),
-            IconBtn(Ic.x, onTap: app.closeCard, label: 'Close', size: 32, iconSize: 14),
+            IconBtn(Ic.x, onTap: app.closeCard, label: 'Close', size: 44, iconSize: 16),
           ],
         ),
         const SizedBox(height: 4),
@@ -855,7 +852,6 @@ class _VoteTab extends StatelessWidget {
               ),
             ),
             Text('${n.total} votes', style: body(10.5, c: p.muted)),
-            if (n.sample) ...[const SizedBox(width: 6), const SampleTag()],
           ],
         ),
         const SizedBox(height: 6),
@@ -924,7 +920,7 @@ class _PostTab extends StatelessWidget {
         Text('${n.title}.', style: body(12.5, h: 1.45)),
         const SizedBox(height: 6),
         Text(
-          '${n.media} from ${n.outlet}, published in $from. ${n.side == Side.support ? 'It supports' : 'It disputes'} the headline “${s.title}”.',
+          '${n.media} from ${n.outlet}${n.from.isEmpty ? '' : ', published in $from'}. ${n.side == Side.support ? 'It supports' : 'It disputes'} the headline “${s.title}”.',
           style: body(12, c: p.muted, h: 1.45),
         ),
         if (n.url.isNotEmpty) ...[
@@ -1043,10 +1039,7 @@ class _VoicesTab extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 6),
                 child: VoiceRow(c: c),
               ),
-        Text(
-          '$live live · ${sumOf(e)} recorded. Voices delete after 30 min; their feeling and mark stay counted.',
-          style: body(10.5, c: p.muted, h: 1.35),
-        ),
+        Text('$live live · ${sumOf(e)} recorded. Voices delete after 30 min; their feeling and mark stay counted.', style: body(10.5, c: p.muted, h: 1.35)),
       ],
     );
   }
@@ -1196,11 +1189,6 @@ class VoiceRow extends StatelessWidget {
                 ],
               ),
             ],
-            if (c.sample && st == ClipState.live)
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Padding(padding: EdgeInsets.only(top: 4), child: SampleTag()),
-              ),
           ],
         ),
       ),
@@ -1642,7 +1630,7 @@ class HeadlineCard extends StatelessWidget {
                 style: mono(9.5, w: FontWeight.w700, c: p.acc),
               ),
             ),
-            IconBtn(Ic.x, onTap: app.closeCard, label: 'Close', size: 32, iconSize: 14),
+            IconBtn(Ic.x, onTap: app.closeCard, label: 'Close', size: 44, iconSize: 16),
           ],
         ),
         if (s.imageUrl != null) ...[
@@ -1668,11 +1656,7 @@ class HeadlineCard extends StatelessWidget {
         const SizedBox(height: 8),
         AiBlock(s: s),
         const SizedBox(height: 10),
-        FeelLine(app.emoOf(root)),
-        const SizedBox(height: 8),
-        SidesLine(sideCount(root)),
-        const SizedBox(height: 8),
-        WhoJoined(partsOf(s, root.all.expand(app.clipsOn))),
+        _HeadlineActivity(storyId: s.id),
         const SizedBox(height: 10),
         if (app.attaching)
           AttachForm(to: root)
@@ -1683,9 +1667,41 @@ class HeadlineCard extends StatelessWidget {
                 child: Text('Headlines take no votes. Add a claim that backs or disputes it.', style: body(11, c: p.muted, h: 1.35)),
               ),
               const SizedBox(width: 8),
-              Btn('Claim', onTap: () => app.attachOpen(), icon: Ic.plus, height: 34),
+              Btn('Claim', onTap: () => app.attachOpen(), icon: Ic.plus, height: 44),
             ],
           ),
+      ],
+    );
+  }
+}
+
+class _HeadlineActivity extends StatelessWidget {
+  const _HeadlineActivity({required this.storyId});
+  final String storyId;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final metrics = app.headlineMetrics[storyId];
+    final failed = app.headlineErrors.contains(storyId);
+    if (failed || metrics == null) {
+      return Row(
+        children: [
+          Expanded(
+            child: Text(failed ? 'Activity unavailable. Try again.' : 'Loading activity…', style: body(11, c: context.p.muted)),
+          ),
+          if (failed) Btn('Retry', onTap: () => app.loadHeadlineMetrics(storyId), height: 44),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FeelLine(metrics.feelings),
+        const SizedBox(height: 8),
+        SidesLine(metrics.claims),
+        const SizedBox(height: 8),
+        WhoJoined(metrics.parts, unknown: metrics.unknown),
       ],
     );
   }

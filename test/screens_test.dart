@@ -6,11 +6,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mapvot/src/app_state.dart';
+import 'package:mapvot/src/api.dart';
 import 'package:mapvot/src/geo.dart';
 import 'package:mapvot/src/links.dart';
 import 'package:mapvot/src/models.dart';
 import 'package:mapvot/src/recorder.dart';
-import 'package:mapvot/src/sample.dart';
+import 'package:mapvot/src/history_data.dart';
 import 'package:mapvot/src/sfx.dart';
 import 'package:mapvot/src/shell.dart';
 import 'package:mapvot/src/theme.dart';
@@ -49,14 +50,7 @@ Map<String, dynamic> _cluster(int i, {required String title, required String cit
 
 List<Story> _stories() => [
   Story.fromCluster(
-    _cluster(
-      0,
-      title: 'Lawmakers clash over a very long and complicated budget bill late into the night',
-      city: 'Manila',
-      cc: 'PH',
-      sent: -0.62,
-      articles: 8,
-    ),
+    _cluster(0, title: 'Lawmakers clash over a very long and complicated budget bill late into the night', city: 'Manila', cc: 'PH', sent: -0.62, articles: 8),
   ),
   Story.fromCluster(_cluster(1, title: 'Rate cut lifts markets', city: 'Manila', cc: 'PH', sent: 0.41)),
   Story.fromCluster(_cluster(2, title: 'Floods displace thousands across the northern provinces', city: 'Jakarta', cc: 'ID', sent: -0.3)),
@@ -73,6 +67,28 @@ Future<AppState> _pump(WidgetTester tester, {required bool dark, required Size s
   addTearDown(tester.view.reset);
   final app = AppState.test()..welcome = welcome;
   app.debugSeed(_stories(), _cycle());
+  for (final s in app.stories) {
+    app.headlineMetrics[s.id] = HeadlineMetrics(
+      feelings: {for (final e in emotions.keys) e: 0},
+      claims: SideCount(0, 0),
+      parts: [],
+      participants: 0,
+      unknown: 0,
+    );
+  }
+  for (final story in app.stories) {
+    app.histories[story.id] = [
+      CycleStat.fromJson({
+        'clusterId': story.id,
+        'startsAt': _cycle().startsAt.toIso8601String(),
+        'marks': <String, dynamic>{},
+        'claims': {'against': 0, 'support': 0},
+        'feelings': <String, dynamic>{},
+        'byCountry': {'marks': <String, dynamic>{}, 'claims': <String, dynamic>{}, 'feelings': <String, dynamic>{}},
+      }),
+    ];
+    app.months[story.cc] = [];
+  }
   await tester.pumpWidget(
     AppScope(
       state: app,
@@ -299,15 +315,10 @@ void main() {
         await _ok(tester, 'trending');
         expect(find.text("What's trending"), findsOneWidget);
         expect(find.text('THE TOPIC'), findsOneWidget);
+        expect(trendList(app.root!), isEmpty);
         app.trendStep(1);
-        await _ok(tester, 'trending 1');
-        expect(find.textContaining('#1 TRENDING'), findsOneWidget);
-        final hot = trendList(app.root!).first;
-        expect(app.nsel, hot.id);
-        app.trendGo(hot.id);
-        await _ok(tester, 'see it on the map');
+        await _ok(tester, 'empty trending closes');
         expect(app.trend, isNull);
-        expect(app.lsel, hot.id);
 
         // history: cycles, layers, a country, then the month
         app.setLens(Lens.history);
@@ -315,7 +326,7 @@ void main() {
         expect(find.text('This cycle'), findsOneWidget);
         expect(find.text('This headline'), findsOneWidget);
         app.setHlayer(HLayer.voices);
-        app.setHcyc(cycles - 3);
+        app.setHcyc(0);
         app.pickHcc('PH');
         await _ok(tester, 'history country');
         expect(find.text('Activity · last 7 days'), findsOneWidget);
@@ -337,8 +348,9 @@ void main() {
       expect(kindOf('https://fb.com/post'), Kind.fb);
       expect(kindOf('https://news.example/x'), Kind.news);
       expect(kindOf('https://www.tiktok.com/@a/video/1'), Kind.tt);
-      expect(toApiEmotion('Overwhelmed'), 'Worried');
-      expect(toApiEmotion('Happy'), 'Relieved');
+      expect(toApiEmotion('Overwhelmed'), 'Overwhelmed');
+      expect(toApiEmotion('Sad'), 'Sad');
+      expect(toApiEmotion('Happy'), 'Happy');
       expect(toApiEmotion('Angry'), 'Angry');
       expect(fromApiEmotion('Relieved'), 'Happy');
     });
@@ -409,7 +421,8 @@ void main() {
       final s = _stories().first;
       final root = buildTree(s, LinkStore());
       final n = root.kids.first;
-      expect(n.top, isNotNull);
+      expect(n.top, isNull);
+      expect(n.total, 0);
       final lie = LinkNode(
         id: 'l',
         storyId: s.id,
@@ -481,26 +494,17 @@ void main() {
       expect(sidePage(root, Side.against, 0).all.first, ok);
     });
 
-    test('history: one entry per 12-hour cycle; now has every claim', () {
+    test('articles start without any generated engagement or trending activity', () {
       final s = _stories().first;
       final root = buildTree(s, LinkStore());
-      final now = cycleStat(root, cycles - 1, (n) => n.emoBase);
-      expect(now.nodes, hasLength(root.all.length - 1));
-      expect(now.votes[Mark.trust], root.all.fold<int>(0, (a, n) => a + n.votes(Mark.trust)));
-      expect(now.against + now.support, now.nodes.length);
-      final first = cycleStat(root, 0, (n) => n.emoBase);
-      expect(first.voteTotal, lessThan(now.voteTotal));
-      final parts = partsOf(s, const []);
-      expect(parts.first.$1, s.cc);
-      expect(parts.fold<double>(0, (a, x) => a + x.$2), closeTo(1, 0.001));
+      for (final node in root.all) {
+        expect(node.total, 0);
+        expect(node.reports, 0);
+        expect(node.emoBase, isEmpty);
+        expect(node.hot, 0);
+        expect(node.by, 0);
+      }
+      expect(trendList(root), isEmpty);
     });
-  });
-
-  test('sample generator matches mapvot-web', () {
-    // Values from mapvot-web's sample.ts seeded(), so both apps show the same sample data.
-    final r = seeded('abc');
-    expect([r(), r(), r()], [0.8008, 0.4575, 0.743]);
-    final q = seeded('c0v');
-    expect([q(), q()], [0.2077, 0.9306]);
   });
 }

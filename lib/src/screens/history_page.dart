@@ -27,7 +27,7 @@ class HistoryTop extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final p = context.p;
-    final root = app.tree(s.id);
+    final participants = app.headlineMetrics[s.id];
     return Glass(
       radius: 22,
       padding: const EdgeInsets.fromLTRB(6, 6, 12, 10),
@@ -60,9 +60,12 @@ class HistoryTop extends StatelessWidget {
               ),
             ],
           ),
-          if (root != null) ...[
+          if (participants != null && !app.headlineErrors.contains(s.id)) ...[
             const SizedBox(height: 8),
-            Padding(padding: const EdgeInsets.only(left: 6), child: WhoJoined(partsOf(s, root.all.expand(app.clipsOn)))),
+            Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: WhoJoined(participants.parts, unknown: participants.unknown),
+            ),
           ],
           const SizedBox(height: 8),
           Padding(
@@ -132,6 +135,27 @@ class HistorySheet extends StatelessWidget {
     final app = AppScope.of(context);
     final root = app.tree(s.id);
     if (root == null) return const SizedBox.shrink();
+    final failed = app.historyErrors.contains(s.id);
+    final loaded = app.histories.containsKey(s.id) && app.months.containsKey(s.cc);
+    if (failed || !loaded || (app.hview == HistView.story && app.historyCount == 0)) {
+      return Glass(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              failed
+                  ? 'History unavailable. Try again.'
+                  : !loaded
+                  ? 'Loading history…'
+                  : 'No recorded history yet.',
+              style: body(12, c: context.p.muted),
+            ),
+            if (failed) ...[const SizedBox(height: 8), Btn('Retry', onTap: () => app.loadHistory(s.id, s.cc), height: 30)],
+          ],
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -156,8 +180,8 @@ class _Cycles extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final p = context.p;
-    final c = app.cycleOf(root, app.hcyc);
-    final acts = [for (var i = 0; i < cycles; i++) layerActivity(app.cycleOf(root, i), app.hlayer)];
+    final c = app.cycleOf(root, app.hcyc)!;
+    final acts = [for (var i = 0; i < app.historyCount; i++) layerActivity(app.cycleOf(root, i)!, app.hlayer)];
     final mx = math.max(1, acts.reduce(math.max));
 
     Widget row(String label, HLayer l) {
@@ -229,7 +253,7 @@ class _Cycles extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '${c.nodes.length} claims · ${fmtK(c.voteTotal)} votes · ${fmtK(c.emoTotal)} voices',
+                  '${c.claimTotal} claims · ${fmtK(c.voteTotal)} votes · ${fmtK(c.emoTotal)} voices',
                   textAlign: TextAlign.right,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -252,7 +276,7 @@ class _Cycles extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              for (var i = 0; i < cycles; i++)
+              for (var i = 0; i < app.historyCount; i++)
                 Expanded(
                   child: Semantics(
                     button: true,
@@ -268,7 +292,7 @@ class _Cycles extends StatelessWidget {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            _StackCol(mix: layerMix(app.cycleOf(root, i), app.hlayer), h: 8 + acts[i] / mx * 30),
+                            _StackCol(mix: layerMix(app.cycleOf(root, i)!, app.hlayer), h: 8 + acts[i] / mx * 30),
                             const SizedBox(height: 3),
                             FittedBox(
                               fit: BoxFit.scaleDown,
@@ -299,8 +323,6 @@ class _Cycles extends StatelessWidget {
                   style: body(10.5, c: p.muted, h: 1.35),
                 ),
               ),
-              const SizedBox(width: 6),
-              const SampleTag(),
             ],
           ),
         ],
@@ -355,12 +377,12 @@ class _CountryInfo extends StatelessWidget {
     final t = o.values.fold<double>(0, (a, b) => a + b);
     final ks = o.keys.toList()..sort((a, b) => o[b]!.compareTo(o[a]!));
     final trend = [
-      for (var i = 0; i < cycles; i++) (countryAgg(app, s, root, i, app.hlayer)[cc] ?? const {}).values.fold<double>(0, (a, b) => a + b),
+      for (var i = 0; i < app.historyCount; i++) (countryAgg(app, s, root, i, app.hlayer)[cc] ?? const {}).values.fold<double>(0, (a, b) => a + b),
     ];
     final tm = math.max(1.0, trend.reduce(math.max));
     final what = switch (app.hlayer) {
       HLayer.votes => 'votes from here',
-      HLayer.claims => 'claims published here',
+      HLayer.claims => 'claims added from here',
       HLayer.voices => 'voices from here',
     };
     return Glass(
@@ -419,7 +441,7 @@ class _CountryInfo extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                for (var i = 0; i < cycles; i++)
+                for (var i = 0; i < app.historyCount; i++)
                   Expanded(
                     child: Container(
                       margin: const EdgeInsets.symmetric(horizontal: 1.5),
@@ -445,48 +467,7 @@ class _Month extends StatelessWidget {
     final app = AppScope.of(context);
     final p = context.p;
     final L = monthOf(app, s.cc);
-    final days = daysInMonth(app.now);
-    final today = app.now.day;
     final joined = L.fold<int>(0, (a, x) => a + x.joined);
-    final longest = L.isEmpty ? null : L.reduce((a, b) => b.len > a.len ? b : a);
-    double pos(int d) => (d - 1) / days;
-
-    Widget track(MonthRow x) => LayoutBuilder(
-      builder: (_, box) {
-        final w = box.maxWidth;
-        final t = x.votes.values.fold<int>(0, (a, b) => a + b);
-        final ks = x.votes.keys.where((k) => x.votes[k]! > 0).toList()..sort((a, b) => x.votes[b]!.compareTo(x.votes[a]!));
-        return SizedBox(
-          height: 10,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: Container(margin: const EdgeInsets.symmetric(vertical: 4), color: p.soft2),
-              ),
-              Positioned(
-                left: pos(today) * w + w / days / 2 - 0.5,
-                top: 0,
-                bottom: 0,
-                child: Container(width: 1, color: p.acc),
-              ),
-              Positioned(
-                left: pos(x.start) * w,
-                width: math.max(4, x.len / days * w),
-                top: 1,
-                bottom: 1,
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(4),
-                    color: ks.length >= 2 ? null : (t == 0 ? p.muted : ks.first.color),
-                    gradient: ks.length >= 2 ? LinearGradient(colors: [for (final k in ks) k.color]) : null,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
 
     return Glass(
       radius: 20,
@@ -497,7 +478,14 @@ class _Month extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text('${countryName(s.cc)} · ${monthNames[app.now.month - 1]}', style: body(13.5, w: FontWeight.w800)),
+              Expanded(
+                child: Text(
+                  '${countryName(s.cc)} · Last 30 days',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: body(13.5, w: FontWeight.w800),
+                ),
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -538,11 +526,14 @@ class _Month extends StatelessWidget {
                               style: body(11.5, w: FontWeight.w800),
                             ),
                             Text(
-                              '${x.live ? 'Live · ' : ''}${x.len} day${x.len == 1 ? '' : 's'} · ${fmtK(x.joined)} joined',
+                              '${x.live ? 'Live · ' : ''}${x.days} active day${x.days == 1 ? '' : 's'} · ${fmtK(x.joined)} joined',
                               style: body(10, c: x.live ? p.acc : p.muted),
                             ),
                             const SizedBox(height: 3),
-                            track(x),
+                            Text(
+                              '${x.firstAt.toLocal().month}/${x.firstAt.toLocal().day} – ${x.lastAt.toLocal().month}/${x.lastAt.toLocal().day}',
+                              style: body(10, c: p.muted),
+                            ),
                           ],
                         ),
                       ),
@@ -556,16 +547,12 @@ class _Month extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  longest == null
-                      ? 'No headlines here this month yet.'
-                      : 'Longest: ${longest.title}, ${longest.len} day${longest.len == 1 ? '' : 's'}. Bars blend each headline\'s votes. Tap a live headline for its history.',
+                  L.isEmpty ? 'No headlines recorded in the last 30 days.' : 'Recorded activity from the last 30 days. Tap a live headline for its history.',
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: body(10.5, c: p.muted, h: 1.35),
                 ),
               ),
-              const SizedBox(width: 6),
-              const SampleTag(),
             ],
           ),
         ],

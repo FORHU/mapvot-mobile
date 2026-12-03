@@ -1,18 +1,10 @@
-// The mind map behind a headline: claims (linked sources) hang off the headline or off
-// another claim, each on the Against or Support side. People give each claim one of seven
-// statuses and can hang 20-second voices on it. Headlines themselves take no votes or voices.
-//
-// mapvot-api has no claims yet. A story's real articles become its first Support claims;
-// claims the reader adds, their marks, reports and +1s are kept on this phone (LinkStore).
-// Other people's counts, reports, emotions and voices are generated per claim from a seeded
-// hash, tagged "Sample".
+// Claims and recorded activity. Engagement comes from saved data and this reader's actions.
 
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' show Color;
 
 import 'models.dart';
-import 'sample.dart' show seeded;
 
 /* ---------------- emotions ---------------- */
 
@@ -26,21 +18,26 @@ const emotions = <String, Color>{
   'Happy': Color(0xFFE2AE2A),
 };
 
-/// mapvot-api accepts Angry, Frustrated, Worried, Hopeful and Relieved; the three newer
-/// feelings travel as their nearest one until it accepts all six.
-String toApiEmotion(String e) => switch (e) {
-  'Sad' || 'Overwhelmed' => 'Worried',
-  'Happy' => 'Relieved',
-  _ => e,
-};
+/// The API accepts all six feelings without changing their meaning.
+String toApiEmotion(String e) => e;
 
 String fromApiEmotion(String e) => switch (e) {
-  'Worried' => 'Sad',
+  'Worried' => 'Overwhelmed',
   'Relieved' => 'Happy',
   _ => emotions.containsKey(e) ? e : 'Sad',
 };
 
 /* ---------------- statuses ---------------- */
+
+String markKey(Mark mark) => switch (mark) {
+  Mark.accurate => 'acc',
+  Mark.misinfo => 'mis',
+  _ => mark.name,
+};
+
+Map<Mark, int> savedMarks(Map<String, dynamic> json) => {for (final mark in Mark.values) mark: (json[markKey(mark)] as num? ?? 0).toInt()};
+
+Map<String, int> savedFeelings(Map<String, dynamic> json) => {for (final e in emotions.keys) e: (json[e] as num? ?? 0).toInt()};
 
 enum Mark {
   trust('Trust', 'Trust', Color(0xFF3E8EF7)),
@@ -163,7 +160,7 @@ class LinkNode {
       base = const {},
       byBase = 0,
       mine = false,
-      sample = false;
+      persisted = false;
 
   LinkNode({
     required this.id,
@@ -178,7 +175,7 @@ class LinkNode {
     required this.base,
     this.byBase = 1,
     this.mine = false,
-    this.sample = false,
+    this.persisted = false,
   });
 
   final String id;
@@ -193,7 +190,7 @@ class LinkNode {
   /// Country the source was published in.
   final String from;
 
-  /// Other people's marks (sample counts until the API stores them).
+  /// Saved marks from other readers.
   final Map<Mark, int> base;
 
   /// People who linked it, before this reader's +1s.
@@ -201,9 +198,7 @@ class LinkNode {
 
   /// Linked by this reader.
   final bool mine;
-
-  /// Its counts are generated samples.
-  final bool sample;
+  final bool persisted;
 
   final List<LinkNode> kids = [];
 
@@ -211,16 +206,16 @@ class LinkNode {
   Mark? my;
   int plus = 0;
 
-  /// Emotions of every voice ever recorded on it, kept after each voice is deleted (sample).
+  /// Emotions of every voice ever recorded on it, kept after each voice is deleted from saved activity.
   Map<String, int> emoBase = const {};
 
-  /// Votes, voices and claims in the last hour (sample).
+  /// Votes, voices and claims in the last hour from saved activity.
   Activity hour = Activity.none;
 
-  /// Climbing the trending list (sample).
+  /// Climbing the trending list from saved activity.
   bool rising = false;
 
-  /// Other people's reports (sample), and whether this reader reported it.
+  /// Saved reports, and whether this reader reported it.
   int repBase = 0;
   bool myRep = false;
 
@@ -356,8 +351,8 @@ SidePage sidePage(LinkNode f, Side side, int page) {
   return SidePage(all, all.skip(p * perSide).take(perSide).toList(), p, pages);
 }
 
-/// Every claim under the headline, hottest first.
-List<LinkNode> trendList(LinkNode root) => root.all.where((n) => !n.root).toList()..sort((a, b) => b.hot.compareTo(a.hot));
+/// Claims with recorded activity in the last hour, hottest first.
+List<LinkNode> trendList(LinkNode root) => root.all.where((n) => !n.root && n.hot > 0).toList()..sort((a, b) => b.hot.compareTo(a.hot));
 
 /// Live activity on the whole headline in the last hour.
 Activity hourOf(LinkNode root) {
@@ -372,42 +367,42 @@ Activity hourOf(LinkNode root) {
 
 /* ---------------- building the tree ---------------- */
 
-Map<Mark, int> _sampleMarks(double Function() r, double t) => {
-  Mark.trust: (r() * t).round(),
-  Mark.accurate: (r() * t * 0.7).round(),
-  Mark.rec: (r() * t * 0.3).round(),
-  Mark.misinfo: (r() * t * 0.5).round(),
-  Mark.bias: (r() * t * 0.6).round(),
-  Mark.lie: (r() * t * 0.22).round(),
-  Mark.unrel: (r() * t * 0.08).round(),
-};
-
-/// Sample emotions, hourly activity and reports for a claim the reader didn't add.
-void _sampleExtras(LinkNode n) {
-  final e = seeded('${n.id}e');
-  final t = n.top;
-  final w = (t?.doubt ?? false)
-      ? const [4, 1.5, 3, 2, 0.6, 0.4]
-      : n.side == Side.against
-      ? const [5, 3, 3, 2, 0.8, 0.4]
-      : const [0.8, 0.8, 1, 0.8, 4, 3];
-  final sw = w.fold<double>(0, (a, b) => a + b);
-  final tot = (n.weight * (0.9 + e() * 1.4)).round() + 15;
-  final keys = emotions.keys.toList();
-  n.emoBase = {for (var q = 0; q < keys.length; q++) keys[q]: (tot * w[q] / sw * (0.6 + e() * 0.8)).round()};
-  final h = seeded('${n.id}h');
-  n.hour = Activity((n.total * (0.03 + h() * 0.12)).round(), (h() * 14).round(), (h() * 3).floor());
-  n.rising = h() > 0.45;
-  final r = seeded('${n.id}rep')();
-  n.repBase = r < 0.15 ? 1 + (r * 26).floor() : 0;
-}
-
 /// The headline's mind map: real articles as Support claims, then the reader's own claims,
 /// marks, reports and +1s from [store].
-LinkNode buildTree(Story s, LinkStore store) {
+LinkNode buildTree(Story s, LinkStore store, {List<Map<String, dynamic>>? links}) {
   final root = LinkNode.root(s);
-  final r = seeded('${s.id}t');
-  for (final a in s.articles) {
+  if (links != null) {
+    final pending = [...links];
+    while (pending.isNotEmpty) {
+      final before = pending.length;
+      pending.removeWhere((row) {
+        final parent = row['parentId'] == null ? root : root.find(row['parentId'] as String);
+        if (parent == null) return false;
+        final url = row['url'] as String;
+        final node =
+            LinkNode(
+                id: row['id'] as String,
+                storyId: s.id,
+                parent: parent,
+                kind: kindOf(url),
+                side: row['stance'] == 'against' ? Side.against : Side.support,
+                outlet: row['host'] as String? ?? hostOf(url),
+                title: row['title'] as String? ?? hostOf(url),
+                url: url,
+                from: '',
+                base: savedMarks(row['marks'] as Map<String, dynamic>),
+                byBase: (row['adds'] as num).toInt(),
+                persisted: true,
+              )
+              ..emoBase = savedFeelings(row['feelings'] as Map<String, dynamic>)
+              ..repBase = (row['reports'] as num).toInt();
+        parent.kids.add(node);
+        return true;
+      });
+      if (pending.length == before) break;
+    }
+  }
+  for (final a in links == null ? s.articles : <Article>[]) {
     if (a.sourceUrl.isEmpty) continue;
     root.kids.add(
       LinkNode(
@@ -420,9 +415,8 @@ LinkNode buildTree(Story s, LinkStore store) {
         title: a.title,
         url: a.sourceUrl,
         from: s.cc,
-        base: _sampleMarks(r, 30 + r() * 70),
-        byBase: 1 + (r() * 3).floor(),
-        sample: true,
+        base: const {},
+        byBase: 0,
       ),
     );
   }
@@ -448,7 +442,6 @@ LinkNode buildTree(Story s, LinkStore store) {
     );
   }
   for (final n in root.all) {
-    if (!n.root && !n.mine) _sampleExtras(n);
     n.my = store.votes[n.id];
     n.plus = store.plus[n.id] ?? 0;
     n.myRep = store.reps.contains(n.id);
@@ -459,29 +452,13 @@ LinkNode buildTree(Story s, LinkStore store) {
 /* ---------------- what this reader did, kept on the phone ---------------- */
 
 class AddedLink {
-  AddedLink({
-    required this.id,
-    required this.story,
-    required this.parent,
-    required this.side,
-    required this.url,
-    required this.from,
-    required this.at,
-  });
+  AddedLink({required this.id, required this.story, required this.parent, required this.side, required this.url, required this.from, required this.at});
 
   final String id, story, parent, url, from;
   final Side side;
   final DateTime at;
 
-  Map<String, Object> toJson() => {
-    'id': id,
-    'story': story,
-    'parent': parent,
-    'side': side.name,
-    'url': url,
-    'from': from,
-    'at': at.millisecondsSinceEpoch,
-  };
+  Map<String, Object> toJson() => {'id': id, 'story': story, 'parent': parent, 'side': side.name, 'url': url, 'from': from, 'at': at.millisecondsSinceEpoch};
 
   static AddedLink? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -559,7 +536,6 @@ class LinkVoice {
     this.path,
     this.url,
     this.mine = false,
-    this.sample = false,
     this.repBase = 0,
     this.state = ClipState.live,
   });
@@ -584,10 +560,9 @@ class LinkVoice {
   /// Streamable audio for a public clip.
   String? url;
   final bool mine;
-  final bool sample;
   ClipState state;
 
-  /// Other people's reports (sample), and whether this reader reported it.
+  /// Saved reports, and whether this reader reported it.
   final int repBase;
   bool myRep = false;
 
@@ -600,82 +575,6 @@ class LinkVoice {
   Color get color => state == ClipState.failed ? const Color(0xFFE8553A) : (emotions[emo] ?? noVoteColor);
 }
 
-const _capAgainst = [
-  'This source gets it right. Nobody asked the people affected.',
-  'I was there. It was bigger than they say.',
-  'Share this before it gets buried.',
-  'My family is hit directly by this.',
-  'The official story leaves out too much.',
-  'We need answers, not press releases.',
-];
-const _capSupport = [
-  'Finally someone shows the numbers.',
-  'Jobs matter too. Read the whole thing.',
-  'Fair reporting, both sides were heard.',
-  'I changed my mind after reading this.',
-  'Good explainer, saved it for my parents.',
-  'Measured and clear. More of this please.',
-];
-const _capDoubt = [
-  'Who paid for this?',
-  'Half of this is opinion, not fact.',
-  'Check the date, this is old footage.',
-  'The headline says one thing, the article another.',
-  'Where are the sources for these numbers?',
-];
-
-/// A status picked in proportion to a claim's votes.
-Mark _pickMark(LinkNode n, double Function() r) {
-  final t = n.total * r();
-  var a = 0;
-  for (final m in Mark.voice) {
-    a += n.votes(m);
-    if (a >= t) return m;
-  }
-  return Mark.trust;
-}
-
-/// Sample voices on every claim: more on busier claims, doubtful ones on claims marked as
-/// doubtful. They refresh every 10 minutes, like the clips they stand in for.
-List<LinkVoice> sampleClips(LinkNode root, DateTime now) {
-  final slot = now.millisecondsSinceEpoch ~/ 600000;
-  final base = DateTime.fromMillisecondsSinceEpoch(slot * 600000);
-  final ccs = countries.keys.toList();
-  final out = <LinkVoice>[];
-  for (final n in root.all) {
-    if (n.root || n.mine) continue;
-    final r = seeded('${n.id}v$slot');
-    final k = 1 + (r() * math.min(5, 1 + math.log(n.weight + 1) / math.ln10 * 1.6)).floor();
-    final doubt = n.top?.doubt ?? false;
-    for (var i = 0; i < k; i++) {
-      final pool = doubt && r() < 0.6 ? _capDoubt : (n.side == Side.against ? _capAgainst : _capSupport);
-      final e = r();
-      final emotion = pool == _capDoubt
-          ? (e < 0.5 ? 'Angry' : 'Overwhelmed')
-          : pool == _capAgainst
-          ? (e < 0.45 ? 'Angry' : (e < 0.75 ? 'Frustrated' : 'Sad'))
-          : (e < 0.6 ? 'Hopeful' : 'Happy');
-      final rep = r();
-      out.add(
-        LinkVoice(
-          id: '${n.id}~s$slot.$i',
-          storyId: n.storyId,
-          linkId: n.id,
-          cc: r() < 0.6 ? root.from : ccs[(r() * ccs.length).floor()],
-          emo: emotion,
-          st: _pickMark(n, r),
-          dur: 6 + (r() * 15).floor(),
-          exp: base.add(Duration(minutes: 5 + (r() * 25).floor())),
-          cap: pool[(r() * pool.length).floor()],
-          sample: true,
-          repBase: rep < 0.06 ? 3 + (rep * 60).floor() : (rep < 0.22 ? 1 : 0),
-        ),
-      );
-    }
-  }
-  return out;
-}
-
 /// The feeling a voice carries. There's no emotion detection yet, so it follows the status
 /// the speaker picked (and the claim's side when they picked none).
 String emotionFor(Mark? st, Side side) => switch (st) {
@@ -686,96 +585,3 @@ String emotionFor(Mark? st, Side side) => switch (st) {
   Mark.rec => 'Happy',
   Mark.unrel || null => side == Side.against ? 'Sad' : 'Hopeful',
 };
-
-/* ---------------- history: one entry per 12-hour cycle ---------------- */
-
-/// Cycles kept in history: the last 7 days.
-const cycles = 14;
-
-/// Days the issue has been running (counted from its first article), 1..30.
-int daysRunning(Story s, DateTime now) => (now.difference(s.firstAt).inHours ~/ 24 + 1).clamp(1, 30);
-
-class CycleNode {
-  CycleNode(this.n, this.votes, this.emo);
-  final LinkNode n;
-  final Map<Mark, int> votes;
-  final Map<String, int> emo;
-}
-
-/// One 12-hour cycle of a headline. The tree is wiped when a cycle ends; its numbers are kept.
-class CycleStat {
-  CycleStat(this.nodes);
-  final List<CycleNode> nodes;
-
-  late final Map<Mark, int> votes = {for (final m in Mark.values) m: nodes.fold(0, (a, x) => a + (x.votes[m] ?? 0))};
-  late final Map<String, int> emo = {for (final e in emotions.keys) e: nodes.fold(0, (a, x) => a + (x.emo[e] ?? 0))};
-  late final int against = nodes.where((x) => x.n.side == Side.against).length;
-  late final int support = nodes.length - against;
-  int get voteTotal => votes.values.fold(0, (a, b) => a + b);
-  int get emoTotal => emo.values.fold(0, (a, b) => a + b);
-}
-
-/// Cycle [c] (0 oldest, [cycles]−1 now): the claims that were up then and their counts.
-/// Earlier cycles are sample data scaled down from today's until the API keeps them.
-CycleStat cycleStat(LinkNode root, int c, Map<String, int> Function(LinkNode) emo) {
-  final cur = c == cycles - 1;
-  final g = 0.35 + 0.65 * c / (cycles - 1);
-  final out = <CycleNode>[];
-  for (final n in root.all) {
-    if (n.root) continue;
-    final r = seeded('${n.id}cy$c');
-    if (!cur && r() > 0.3 + 0.7 * c / (cycles - 1)) continue;
-    final f = cur ? 1.0 : g * (0.35 + r() * 0.9);
-    double k() => cur ? 1 : 0.55 + r() * 0.9;
-    final e0 = emo(n);
-    out.add(
-      CycleNode(
-        n,
-        {for (final m in Mark.values) m: (n.votes(m) * f * k()).round()},
-        {for (final e in emotions.keys) e: ((e0[e] ?? 0) * f * k()).round()},
-      ),
-    );
-  }
-  return CycleStat(out);
-}
-
-/// Where the people on a headline are from: the home country first, then others by their
-/// voices. Shares add up to 1. Sample until the API counts verified participants.
-List<(String, double)> partsOf(Story s, Iterable<LinkVoice> clips) {
-  final r = seeded('${s.id}p');
-  final home = 0.84 + r() * 0.12;
-  final cl = <String, int>{};
-  for (final v in clips) {
-    if (v.cc != s.cc && countries.containsKey(v.cc)) cl[v.cc] = (cl[v.cc] ?? 0) + 1;
-  }
-  var ks = cl.keys.toList()..sort((a, b) => cl[b]!.compareTo(cl[a]!));
-  if (ks.isEmpty) ks = ['US', 'JP'].where((k) => k != s.cc).toList();
-  final tot = ks.fold<int>(0, (a, k) => a + (cl[k] ?? 1));
-  return [(s.cc, home), for (final k in ks) (k, (1 - home) * (cl[k] ?? 1) / tot)];
-}
-
-/// One headline on a country's month view.
-class MonthRow {
-  MonthRow(this.id, this.title, this.start, this.len, this.live, this.joined, this.votes);
-  final String id, title;
-
-  /// Day of the month it started, and how many days it ran.
-  final int start, len;
-  final bool live;
-  final int joined;
-  final Map<Mark, int> votes;
-}
-
-/// Sample votes for an earlier headline, leaning the way its mood did.
-Map<Mark, int> pastVotes(String seed, double sent) {
-  final r = seeded(seed);
-  final p = 1 + sent, q = 1 - sent;
-  return {
-    Mark.trust: (p * (20 + r() * 30)).round(),
-    Mark.accurate: (p * (15 + r() * 25)).round(),
-    Mark.rec: (p * (5 + r() * 12)).round(),
-    Mark.misinfo: (q * (10 + r() * 20)).round(),
-    Mark.bias: (q * (12 + r() * 22)).round(),
-    Mark.lie: (q * (4 + r() * 15)).round(),
-  };
-}

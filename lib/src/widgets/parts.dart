@@ -1,4 +1,4 @@
-// Shared building blocks: glass panels, buttons, labels, the sample tag and toasts.
+// Shared building blocks: glass panels, buttons, labels and toasts.
 
 import 'dart:ui' as ui;
 
@@ -169,29 +169,6 @@ class Label extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// Marks numbers that are sample data until mapvot-api serves them.
-class SampleTag extends StatelessWidget {
-  const SampleTag({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.p;
-    return Tooltip(
-      message: 'Sample data until mapvot-api serves this',
-      child: CustomPaint(
-        painter: DashedBorder(p.muted, 5),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-          child: Text(
-            'SAMPLE',
-            style: mono(9, w: FontWeight.w700, c: p.muted),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class DashedBorder extends CustomPainter {

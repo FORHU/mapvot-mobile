@@ -21,7 +21,7 @@ import '../history.dart';
 import '../icons.dart';
 import '../links.dart';
 import '../models.dart';
-import '../sample.dart' show seeded;
+import '../visual_utils.dart' show visualRandom;
 import '../theme.dart';
 import 'claim_card.dart';
 import 'parts.dart';
@@ -506,7 +506,7 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
       seen.add(c);
       if (mode == null) continue;
       final L = app.ofCountry(c).take(4).toList();
-      final stagger = (seeded(c)() * 1800).round();
+      final stagger = (visualRandom(c)() * 1800).round();
       final idx = ((app.now.millisecondsSinceEpoch + stagger) ~/ 4000) % L.length;
       marks.add((
         100,
@@ -611,9 +611,7 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
       if (it.kind == GeoKind.card && it.parent != null) {
         final a = at[it.parent!.key];
         if (a != null) {
-          lines.add(
-            _Line.curve(a.$1, p, it.side!.color, 1.2 + math.min(1.4, math.log(n.weight + 1) / math.ln10 * 0.45), faded ? 0.15 : (on ? 0.95 : 0.35)),
-          );
+          lines.add(_Line.curve(a.$1, p, it.side!.color, 1.2 + math.min(1.4, math.log(n.weight + 1) / math.ln10 * 0.45), faded ? 0.15 : (on ? 0.95 : 0.35)));
         }
       }
       if (it.kind == GeoKind.card && n.id == openId) {
@@ -1319,10 +1317,7 @@ class _Glow extends StatelessWidget {
     height: size,
     decoration: BoxDecoration(
       shape: BoxShape.circle,
-      gradient: RadialGradient(
-        colors: [color.withValues(alpha: 0.75), color.withValues(alpha: 0.3), color.withValues(alpha: 0)],
-        stops: const [0, 0.45, 1],
-      ),
+      gradient: RadialGradient(colors: [color.withValues(alpha: 0.75), color.withValues(alpha: 0.3), color.withValues(alpha: 0)], stops: const [0, 0.45, 1]),
     ),
   );
 }
