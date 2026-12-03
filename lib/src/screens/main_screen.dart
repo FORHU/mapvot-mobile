@@ -614,6 +614,13 @@ class _Picker extends StatelessWidget {
                         final c = list[i];
                         final n = app.ofCountry(c).length;
                         final on = c == app.cc;
+                        final count = app.loading
+                            ? 'Loading'
+                            : app.error != null && app.stories.isEmpty
+                            ? 'Unavailable'
+                            : n == 0
+                            ? 'No issues'
+                            : '$n';
                         return Semantics(
                           selected: on,
                           child: Container(
@@ -622,7 +629,12 @@ class _Picker extends StatelessWidget {
                             child: Tap(
                               onTap: () => app.pickCountry(c),
                               radius: 14,
-                              label: '${app.nameOf(c)}, ${n == 0 ? 'no issues yet' : '$n issues'}',
+                              label:
+                                  '${app.nameOf(c)}, ${app.loading || (app.error != null && app.stories.isEmpty)
+                                      ? count
+                                      : n == 0
+                                      ? 'no issues yet'
+                                      : '$n issues'}',
                               child: Padding(
                                 padding: const EdgeInsets.all(8),
                                 child: Row(
@@ -638,7 +650,7 @@ class _Picker extends StatelessWidget {
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    Text(n == 0 ? 'No issues' : '$n', style: body(11.5, c: p.muted)),
+                                    Text(count, style: body(11.5, c: p.muted)),
                                   ],
                                 ),
                               ),

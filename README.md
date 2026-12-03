@@ -62,6 +62,16 @@ flutter analyze
 flutter test        # renders every state at 390×844 and 360×640, light and dark (fails on any overflow), plus the link logic
 ```
 
+Country choices come from `lib/src/models.dart` and stay selectable even when a country has no current headlines. The picker uses full-width rows on phones and a two-column layout on wider screens, with room for larger text.
+
+To capture the reviewed picker and headline states:
+
+```sh
+flutter test --dart-define=UI_REVIEW_CAPTURE=true test/country_ui_test.dart
+```
+
+Images are written to `build/ui-review/`. These are widget renders with local test data and an SDK font; the live Mapbox surface and downloaded production fonts require a device check. The tests also cover country selection, enlarged text and muted panel-text contrast over light and dark backgrounds. Design direction is recorded in `.impeccable.md`.
+
 ## Logo and app icons
 
 The logo SVGs are in `assets/brand/`. After changing them, rebuild the Android and iOS icons and splash images:

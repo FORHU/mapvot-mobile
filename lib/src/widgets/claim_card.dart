@@ -137,6 +137,7 @@ class SidesLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
+    if (sc.all == 0) return Text('No $what yet', style: body(11, c: p.muted));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

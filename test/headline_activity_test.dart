@@ -117,7 +117,7 @@ void main() {
     expect(find.text('No participants yet'), findsOneWidget);
     expect(find.textContaining('Angry'), findsNothing);
     expect(find.text('SAMPLE'), findsNothing);
-    expect(find.textContaining('0 against · 0 support claims', findRichText: true), findsOneWidget);
+    expect(find.text('No claims yet'), findsOneWidget);
   });
 
   testWidgets('saved activity displays without the sample badge', (tester) async {
@@ -125,8 +125,8 @@ void main() {
     addTearDown(app.dispose);
     await app.loadHeadlineMetrics('story');
     await _card(tester, app, 'story');
-    expect(find.text('Japan 75%'), findsOneWidget);
-    expect(find.text('Philippines 25%'), findsOneWidget);
+    expect(find.textContaining('Japan 75%', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Philippines 25%', findRichText: true), findsOneWidget);
     expect(find.text('Country not shared: 1'), findsOneWidget);
     expect(find.textContaining('7 voices', findRichText: true), findsOneWidget);
     expect(find.text('SAMPLE'), findsNothing);
@@ -150,10 +150,10 @@ void main() {
     failed = false;
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(find.text('Japan 75%'), findsOneWidget);
+    expect(find.textContaining('Japan 75%', findRichText: true), findsOneWidget);
     await _card(tester, app, 'other-story');
     expect(find.text('Loading activity…'), findsOneWidget);
-    expect(find.text('Japan 75%'), findsNothing);
+    expect(find.textContaining('Japan 75%', findRichText: true), findsNothing);
   });
 
   test('in-flight headline requests can finish after state disposal', () async {

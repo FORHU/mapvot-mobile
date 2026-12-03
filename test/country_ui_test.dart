@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mapvot/src/api.dart';
 import 'package:mapvot/src/app_state.dart';
@@ -64,9 +66,18 @@ Future<void> _render(WidgetTester tester, AppState app, {required bool dark, dou
 }
 
 void main() {
-  setUpAll(() {
+  setUpAll(() async {
     useGoogleFonts = false;
     Sounds.enabled = false;
+    if (_capture) {
+      final config = jsonDecode(File('.dart_tool/package_config.json').readAsStringSync()) as Map;
+      final sdk = (config['packages'] as List).cast<Map>().firstWhere((p) => p['name'] == 'flutter')['rootUri'] as String;
+      final root = Directory.fromUri(Uri.parse(sdk)).parent.parent;
+      final font = File('${root.path}/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf');
+      if (font.existsSync()) {
+        await (FontLoader('Roboto')..addFont(Future.value(ByteData.sublistView(font.readAsBytesSync())))).load();
+      }
+    }
   });
 
   test('requested countries have full names and usable globe centers', () {
@@ -117,6 +128,7 @@ void main() {
           await tester.pumpAndSettle();
           final row = find.byKey(ValueKey('country-option-${entry.key}'));
           await tester.scrollUntilVisible(row, 160, scrollable: scroll);
+          await tester.pumpAndSettle();
           final label = find.descendant(of: row, matching: find.text(entry.value));
           expect(label, findsOneWidget);
           expect(tester.getSize(row).height, greaterThanOrEqualTo(44));
@@ -170,6 +182,7 @@ void main() {
       );
       await _render(tester, app, dark: dark, content: card());
       expect(find.text('No voices yet'), findsOneWidget);
+      expect(find.text('No claims yet'), findsOneWidget);
       expect(find.text('No participants yet'), findsOneWidget);
       await _snapshot(tester, 'headline-${dark ? 'dark' : 'light'}-empty');
       app.headlineMetrics[story.id] = HeadlineMetrics(feelings: {'Hopeful': 1}, claims: SideCount(1, 0), parts: [('GB', 1.0)], participants: 1, unknown: 0);
