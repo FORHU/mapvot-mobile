@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'links.dart';
+import 'theme.dart';
 
 const _status = {
   Mark.trust: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
@@ -96,17 +97,17 @@ class AvTally extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget pill(bool up, int v) => Container(
-      height: 15,
+      height: 17,
       padding: const EdgeInsets.symmetric(horizontal: 5),
       decoration: BoxDecoration(color: up ? holdsUpColor : fallsColor, borderRadius: BorderRadius.circular(8)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AvGlyph(up, s: 9, w: 3.4, color: const Color(0xFFFFFFFF)),
+          AvGlyph(up, s: 10, w: 3.4, color: onFillLight),
           const SizedBox(width: 2),
           Text(
             '$v',
-            style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Color(0xFFFFFFFF), height: 1.1),
+            style: body(Fs.meta, w: FontWeight.w800, c: onFillLight, h: 1.1),
           ),
         ],
       ),

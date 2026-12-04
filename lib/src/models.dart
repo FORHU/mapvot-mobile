@@ -256,6 +256,7 @@ CycleInfo? cycleInfo(Cycle? c, DateTime now) {
 
 /// Name and rough centre for every country the app can open on.
 const countries = <String, (String, double, double)>{
+  'AR': ('Argentina', -38.4, -63.6),
   'AU': ('Australia', -25.3, 133.8),
   'BR': ('Brazil', -10.8, -52.9),
   'CA': ('Canada', 56, -106),
@@ -265,13 +266,16 @@ const countries = <String, (String, double, double)>{
   'DE': ('Germany', 51.2, 10.4),
   'IN': ('India', 22.5, 79),
   'ID': ('Indonesia', -2.5, 117.9),
+  'IT': ('Italy', 41.9, 12.6),
   'JP': ('Japan', 36.2, 138.3),
   'KE': ('Kenya', 0.2, 37.9),
   'MX': ('Mexico', 23.6, -102.5),
   'NG': ('Nigeria', 9.08, 8.68),
   'PH': ('Philippines', 12.9, 121.8),
+  'RU': ('Russia', 61.5, 105.3),
   'KR': ('South Korea', 36.5, 127.8),
   'ZA': ('South Africa', -30.6, 22.9),
+  'ES': ('Spain', 40.4, -3.7),
   'TW': ('Taiwan', 23.7, 121),
   'UA': ('Ukraine', 48.4, 31.2),
   'GB': ('United Kingdom', 54, -2),

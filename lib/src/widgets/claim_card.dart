@@ -12,7 +12,7 @@ import '../glyphs.dart';
 import '../icons.dart';
 import '../links.dart';
 import '../models.dart';
-import '../sample.dart' show seeded;
+import '../visual_utils.dart' show visualRandom;
 import '../theme.dart';
 import 'parts.dart';
 
@@ -33,7 +33,7 @@ class CcPill extends StatelessWidget {
         decoration: BoxDecoration(color: p.fg, borderRadius: BorderRadius.circular(4)),
         child: Text(
           cc,
-          style: mono(8, w: FontWeight.w700, c: p.bgSolid, ls: 0.04),
+          style: mono(Fs.meta, w: FontWeight.w700, c: p.bgSolid, ls: 0.04),
         ),
       ),
     );
@@ -102,7 +102,9 @@ class FeelLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final t = sumOf(e), top = topEmo(e);
+    final t = sumOf(e);
+    if (t == 0) return Text('No voices yet', style: body(Fs.meta, c: p.muted));
+    final top = topEmo(e);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -114,12 +116,12 @@ class FeelLine extends StatelessWidget {
               const TextSpan(text: 'Feeling '),
               TextSpan(
                 text: '$top ${t == 0 ? 0 : (e[top]! / t * 100).round()}%',
-                style: TextStyle(color: emotions[top], fontWeight: FontWeight.w800),
+                style: TextStyle(color: emotionTone(top).ink(p.dark), fontWeight: FontWeight.w800),
               ),
               TextSpan(text: ' · $t voices'),
             ],
           ),
-          style: body(11, c: p.muted),
+          style: body(Fs.meta, c: p.muted),
         ),
       ],
     );
@@ -135,6 +137,7 @@ class SidesLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
+    if (sc.all == 0) return Text('No $what yet', style: body(Fs.meta, c: p.muted));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -155,7 +158,7 @@ class SidesLine extends StatelessWidget {
               TextSpan(text: ' $what'),
             ],
           ),
-          style: body(11, c: p.muted),
+          style: body(Fs.meta, c: p.muted),
         ),
       ],
     );
@@ -166,18 +169,32 @@ const _partCol = [Color(0xFF0B6477), Color(0xFFE2AE2A), Color(0xFF8C6CE0), Color
 
 /// Where the people on a headline are from, to expose campaigns and foreign influence.
 class WhoJoined extends StatelessWidget {
-  const WhoJoined(this.parts, {super.key});
+  const WhoJoined(this.parts, {super.key, this.unknown = 0});
   final List<(String, double)> parts;
+  final int unknown;
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
     final top = parts.take(3).toList();
+    if (top.isEmpty) {
+      return Wrap(
+        spacing: 8,
+        children: [
+          Text(
+            'Who joined',
+            style: body(Fs.meta, w: FontWeight.w800, c: p.muted),
+          ),
+          Text(unknown > 0 ? 'Country not shared: $unknown' : 'No participants yet', style: body(Fs.meta, c: p.muted)),
+        ],
+      );
+    }
     final rest = parts.skip(3).fold<double>(0, (a, x) => a + x.$2);
     String pc(double v) => v < 0.01 ? '<1%' : '${(v * 100).round()}%';
     final seg = [for (var i = 0; i < top.length; i++) (_partCol[i], (top[i].$2 * 1000).round()), if (rest > 0) (_partCol[3], (rest * 1000).round())];
     return Semantics(
-      label: 'Who joined: ${[for (final x in top) '${countryName(x.$1)} ${pc(x.$2)}'].join(', ')}',
+      label:
+          'Who joined: ${[for (final x in top) '${countryName(x.$1)} ${pc(x.$2)}'].join(', ')}${unknown > 0 ? '. Country not shared: $unknown' : ''}',
       child: ExcludeSemantics(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -191,11 +208,11 @@ class WhoJoined extends StatelessWidget {
               children: [
                 Text(
                   'Who joined',
-                  style: body(10.5, w: FontWeight.w800, c: p.muted),
+                  style: body(Fs.meta, w: FontWeight.w800, c: p.muted),
                 ),
                 for (var i = 0; i < top.length; i++) _dot(_partCol[i], '${countryName(top[i].$1)} ${pc(top[i].$2)}', p),
                 if (rest > 0) _dot(_partCol[3], 'Others ${pc(rest)}', p),
-                const SampleTag(),
+                if (unknown > 0) Text('Country not shared: $unknown', style: body(Fs.meta, c: p.muted)),
               ],
             ),
           ],
@@ -204,13 +221,14 @@ class WhoJoined extends StatelessWidget {
     );
   }
 
-  Widget _dot(Color c, String t, Pal p) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Dot(c, size: 7),
-      const SizedBox(width: 3),
-      Text(t, style: body(10.5, w: FontWeight.w700)),
-    ],
+  Widget _dot(Color c, String t, Pal p) => Text.rich(
+    TextSpan(
+      children: [
+        WidgetSpan(alignment: PlaceholderAlignment.middle, child: Dot(c, size: 7)),
+        TextSpan(text: ' $t'),
+      ],
+    ),
+    style: body(Fs.meta, w: FontWeight.w700),
   );
 }
 
@@ -223,20 +241,22 @@ class StatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = n.top;
+    final dark = context.p.dark;
+    final on = n.tone.on(dark);
     return Container(
-      height: small ? 15 : 18,
+      height: small ? 17 : 20,
       padding: EdgeInsets.symmetric(horizontal: small ? 5 : 6),
-      decoration: BoxDecoration(color: t?.color ?? noVoteColor, borderRadius: BorderRadius.circular(9)),
+      decoration: BoxDecoration(color: n.tone.fill(dark), borderRadius: BorderRadius.circular(9)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (t != null) ...[StatusIcon(t, s: small ? 9 : 11, color: Colors.white), const SizedBox(width: 3)],
+          if (t != null) ...[StatusIcon(t, s: small ? 9 : 11, color: on), const SizedBox(width: 3)],
           Flexible(
             child: Text(
               t == null ? 'No votes yet' : '${small ? t.short : t.word} ${n.topPct}%',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: body(small ? 8.5 : 9.5, w: FontWeight.w800, c: Colors.white),
+              style: body(Fs.meta, w: FontWeight.w800, c: on),
             ),
           ),
         ],
@@ -259,29 +279,23 @@ class ClaimThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final r = seeded('${n.id}th');
-    final photo = s.imageUrl != null && r() < 0.4;
-    final ax = r() * 2 - 1, ay = r() * 2 - 1;
+    final r = visualRandom('${n.id}th');
     final hue = n.side == Side.support ? 200 + r() * 60 : (r() * 40 + (r() < 0.5 ? 0 : 330)) % 360;
     final h2 = (hue + 30 + r() * 40) % 360;
-    final bg = photo
-        ? null
-        : BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment(r() * 2 - 1, -1),
-              radius: 1.2,
-              colors: [HSLColor.fromAHSL(0.9, hue, 0.7, 0.52).toColor(), Colors.transparent],
-            ),
-          );
-    final base = photo
-        ? null
-        : BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [HSLColor.fromAHSL(1, h2, 0.55, 0.30).toColor(), HSLColor.fromAHSL(1, (hue + 180) % 360, 0.35, 0.14).toColor()],
-            ),
-          );
+    final bg = BoxDecoration(
+      gradient: RadialGradient(
+        center: Alignment(r() * 2 - 1, -1),
+        radius: 1.2,
+        colors: [HSLColor.fromAHSL(0.9, hue, 0.7, 0.52).toColor(), Colors.transparent],
+      ),
+    );
+    final base = BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [HSLColor.fromAHSL(1, h2, 0.55, 0.30).toColor(), HSLColor.fromAHSL(1, (hue + 180) % 360, 0.35, 0.14).toColor()],
+      ),
+    );
     return ClipRRect(
       borderRadius: BorderRadius.circular(big ? 12 : 8),
       child: SizedBox(
@@ -289,17 +303,8 @@ class ClaimThumb extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (photo)
-              Image.network(
-                s.imageUrl!,
-                fit: BoxFit.cover,
-                alignment: Alignment(ax, ay),
-                errorBuilder: (_, _, _) => ColoredBox(color: Side.support.color.withValues(alpha: 0.5)),
-              )
-            else ...[
-              DecoratedBox(decoration: base!),
-              DecoratedBox(decoration: bg!),
-            ],
+            DecoratedBox(decoration: base),
+            DecoratedBox(decoration: bg),
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x0D000000), Color(0xA6000000)]),
@@ -319,9 +324,9 @@ class ClaimThumb extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: display(
-                  big ? 17 : 10.5,
+                  big ? Fs.title : Fs.meta,
                   w: FontWeight.w800,
-                  c: Colors.white,
+                  c: onFillLight,
                   h: 1.05,
                 ).copyWith(shadows: const [Shadow(color: Color(0xB3000000), blurRadius: 6)]),
               ),
@@ -338,7 +343,7 @@ class ClaimThumb extends StatelessWidget {
                       height: big ? 44 : 22,
                       decoration: const BoxDecoration(color: Color(0x99000000), shape: BoxShape.circle),
                       child: Center(
-                        child: Icn(Ic.play, s: big ? 18 : 10, color: Colors.white),
+                        child: Icn(Ic.play, s: big ? 18 : 10, color: onFillLight),
                       ),
                     ),
                   ),
@@ -374,19 +379,19 @@ class ClaimPreview extends StatelessWidget {
           const SizedBox(height: 4),
           Row(
             children: [
-              CcPill(n.from),
+              if (n.from.isNotEmpty) CcPill(n.from),
               const SizedBox(width: 3),
               Expanded(
                 child: Text(
                   n.outlet,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: body(8.5, w: FontWeight.w700, c: p.muted),
+                  style: body(Fs.meta, w: FontWeight.w700, c: p.muted),
                 ),
               ),
               SideTag(
                 n.side,
-                style: body(8, w: FontWeight.w800, c: n.side.color),
+                style: body(Fs.meta, w: FontWeight.w800, c: n.side.tone.ink(p.dark)),
               ),
             ],
           ),
@@ -395,7 +400,7 @@ class ClaimPreview extends StatelessWidget {
             n.title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: body(10, w: FontWeight.w700, h: 1.2),
+            style: body(Fs.meta, w: FontWeight.w700, h: 1.2),
           ),
           const SizedBox(height: 4),
           VoteBar(n, h: 3),
@@ -411,7 +416,7 @@ class ClaimPreview extends StatelessWidget {
                 const SizedBox(width: 1),
                 Text(
                   '${n.kids.length}',
-                  style: body(8.5, w: FontWeight.w700, c: p.muted),
+                  style: body(Fs.meta, w: FontWeight.w700, c: p.muted),
                 ),
                 const SizedBox(width: 4),
               ],
@@ -419,7 +424,7 @@ class ClaimPreview extends StatelessWidget {
               const SizedBox(width: 1),
               Text(
                 '$voices',
-                style: body(8.5, w: FontWeight.w700, c: p.muted),
+                style: body(Fs.meta, w: FontWeight.w700, c: p.muted),
               ),
             ],
           ),
@@ -476,14 +481,14 @@ class ClaimCard extends StatelessWidget {
           children: [
             PlatIcon(n.kind, s: 18),
             const SizedBox(width: 5),
-            CcPill(n.from),
+            if (n.from.isNotEmpty) CcPill(n.from),
             const SizedBox(width: 5),
             Expanded(
               child: Text(
                 n.outlet,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: body(12, w: FontWeight.w700, c: p.muted),
+                style: body(Fs.meta, w: FontWeight.w700, c: p.muted),
               ),
             ),
             const SizedBox(width: 4),
@@ -492,15 +497,15 @@ class ClaimCard extends StatelessWidget {
               decoration: BoxDecoration(color: p.soft2, borderRadius: BorderRadius.circular(4)),
               child: Text(
                 n.media.toUpperCase(),
-                style: mono(8, w: FontWeight.w700, c: p.muted, ls: 0.04),
+                style: mono(Fs.meta, w: FontWeight.w700, c: p.muted, ls: 0.04),
               ),
             ),
             const SizedBox(width: 5),
             SideTag(
               n.side,
-              style: body(12, w: FontWeight.w800, c: n.side.color),
+              style: body(Fs.meta, w: FontWeight.w800, c: n.side.tone.ink(p.dark)),
             ),
-            IconBtn(Ic.x, onTap: app.closeCard, label: 'Close', size: 32, iconSize: 14),
+            IconBtn(Ic.x, onTap: app.closeCard, label: 'Close', size: 44, iconSize: 16),
           ],
         ),
         const SizedBox(height: 4),
@@ -510,7 +515,7 @@ class ClaimCard extends StatelessWidget {
           n.title,
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
-          style: body(14, w: FontWeight.w800, h: 1.28),
+          style: body(Fs.body, w: FontWeight.w800, h: 1.28),
         ),
         const SizedBox(height: 8),
         content,
@@ -546,7 +551,7 @@ class ClaimPill extends StatelessWidget {
                   n.outlet,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: body(12, w: FontWeight.w800),
+                  style: body(Fs.meta, w: FontWeight.w800),
                 ),
               ),
               const SizedBox(width: 6),
@@ -555,7 +560,7 @@ class ClaimPill extends StatelessWidget {
               Icn(Ic.mic, s: 12, w: 2.2, color: p.muted),
               Text(
                 '${app.filteredVoices(n).length}',
-                style: body(11, w: FontWeight.w700, c: p.muted),
+                style: body(Fs.meta, w: FontWeight.w700, c: p.muted),
               ),
               const SizedBox(width: 6),
               Icn(Ic.expand, s: 13, w: 2.2, color: p.fg),
@@ -596,7 +601,7 @@ class _Tabs extends StatelessWidget {
                       child: Text(
                         l,
                         maxLines: 1,
-                        style: body(11.5, w: FontWeight.w700, c: app.otab == t ? p.chipOnFg : p.muted),
+                        style: body(Fs.meta, w: FontWeight.w700, c: app.otab == t ? p.chipOnFg : p.muted),
                       ),
                     ),
                   ),
@@ -623,6 +628,9 @@ class _VoteTab extends StatelessWidget {
     Widget btn(Mark m) {
       final on = n.my == m;
       final v = n.votes(m);
+      final fill = m.tone.fill(p.dark);
+      final onFill = m.tone.on(p.dark);
+      final ink = m.tone.ink(p.dark);
       final b = Semantics(
         button: true,
         selected: on,
@@ -634,9 +642,9 @@ class _VoteTab extends StatelessWidget {
             height: 44,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: on ? m.color : m.color.withValues(alpha: 0.08),
+              color: on ? fill : m.color.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: on ? m.color : m.color.withValues(alpha: 0.55), width: 1.5),
+              border: Border.all(color: on ? fill : m.color.withValues(alpha: 0.55), width: 1.5),
             ),
             child: Stack(
               children: [
@@ -644,7 +652,7 @@ class _VoteTab extends StatelessWidget {
                   alignment: Alignment.bottomLeft,
                   child: FractionallySizedBox(
                     widthFactor: v / tot,
-                    child: Container(height: 3, color: on ? Colors.white60 : m.color),
+                    child: Container(height: 3, color: on ? onFill.withValues(alpha: 0.6) : m.color),
                   ),
                 ),
                 Center(
@@ -652,21 +660,26 @@ class _VoteTab extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          '$v',
-                          style: body(13.5, w: FontWeight.w800, c: on ? Colors.white : p.fg, h: 1.1),
-                        ),
+                        // Icon beside the count so the label gets the full width.
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            StatusIcon(m, s: 9, color: on ? Colors.white : m.color),
-                            const SizedBox(width: 2),
+                            StatusIcon(m, s: 11, color: on ? onFill : ink),
+                            const SizedBox(width: 3),
                             Text(
-                              m.short,
-                              maxLines: 1,
-                              style: body(8.5, w: FontWeight.w800, c: on ? Colors.white : m.color),
+                              '$v',
+                              style: body(Fs.body, w: FontWeight.w800, c: on ? onFill : p.fg, h: 1.1),
                             ),
                           ],
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(
+                            m.short,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: body(Fs.meta, w: FontWeight.w800, c: on ? onFill : ink, h: 1.2),
+                          ),
                         ),
                       ],
                     ),
@@ -674,7 +687,7 @@ class _VoteTab extends StatelessWidget {
                 ),
                 if (fxOn && fx.m == m)
                   Positioned.fill(
-                    child: _AvFx(up: m.up, color: m.color, key: ValueKey(fx.t)),
+                    child: _AvFx(up: m.up, color: m.color, glyph: onFill, key: ValueKey(fx.t)),
                   ),
               ],
             ),
@@ -713,7 +726,7 @@ class _VoteTab extends StatelessWidget {
                     const SizedBox(width: 4),
                     Text(
                       '${m.word} · ${n.votes(m)}',
-                      style: body(9.5, w: FontWeight.w700, c: on ? p.fg : p.muted),
+                      style: body(Fs.meta, w: FontWeight.w700, c: on ? p.fg : p.muted),
                     ),
                   ],
                 ),
@@ -740,11 +753,11 @@ class _VoteTab extends StatelessWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    AvGlyph(up, s: 15, w: 3.2, color: Colors.white),
+                    AvGlyph(up, s: 15, w: 3.2, color: onFillLight),
                     const SizedBox(height: 1),
                     Text(
                       '$sum',
-                      style: body(10.5, w: FontWeight.w800, c: Colors.white, h: 1.1),
+                      style: body(Fs.meta, w: FontWeight.w800, c: onFillLight, h: 1.1),
                     ),
                   ],
                 ),
@@ -783,7 +796,7 @@ class _VoteTab extends StatelessWidget {
                                     m.word,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: body(11, w: FontWeight.w700),
+                                    style: body(Fs.meta, w: FontWeight.w700),
                                   ),
                                 ),
                               ],
@@ -800,7 +813,7 @@ class _VoteTab extends StatelessWidget {
                             child: Text(
                               '${n.pct(m)}%',
                               textAlign: TextAlign.right,
-                              style: body(11, w: FontWeight.w800, c: m.color),
+                              style: body(Fs.meta, w: FontWeight.w800, c: m.tone.ink(p.dark)),
                             ),
                           ),
                         ],
@@ -820,7 +833,7 @@ class _VoteTab extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '${n.reports} report${n.reports == 1 ? '' : 's'}${n.reports >= claimReportLimit ? ' · moved below other claims, not deleted' : ' · stays up until $claimReportLimit'}',
-                    style: body(10.5, c: n.reports >= claimReportLimit ? neg : p.muted),
+                    style: body(Fs.meta, c: n.reports >= claimReportLimit ? neg : p.muted),
                   ),
                 ),
               ],
@@ -851,11 +864,10 @@ class _VoteTab extends StatelessWidget {
                           const TextSpan(text: ' · pick one'),
                         ],
                       ),
-                style: body(10.5, c: p.muted),
+                style: body(Fs.meta, c: p.muted),
               ),
             ),
-            Text('${n.total} votes', style: body(10.5, c: p.muted)),
-            if (n.sample) ...[const SizedBox(width: 6), const SampleTag()],
+            Text('${n.total} votes', style: body(Fs.meta, c: p.muted)),
           ],
         ),
         const SizedBox(height: 6),
@@ -864,6 +876,83 @@ class _VoteTab extends StatelessWidget {
         row(false),
         const SizedBox(height: 4),
         unrel(),
+        if (app.lieAsk == n.id) ...[const SizedBox(height: 8), _LieSource(n: n)],
+      ],
+    );
+  }
+}
+
+/// A Lie mark is saved with the source that shows the claim is false.
+class _LieSource extends StatefulWidget {
+  const _LieSource({required this.n});
+  final LinkNode n;
+
+  @override
+  State<_LieSource> createState() => _LieSourceState();
+}
+
+class _LieSourceState extends State<_LieSource> {
+  final _url = TextEditingController();
+
+  @override
+  void dispose() {
+    _url.dispose();
+    super.dispose();
+  }
+
+  void _go(AppState app) {
+    final url = cleanUrl(_url.text);
+    if (url == null) {
+      app.toast("That doesn't look like a link. Paste a full web address.", Ic.alert);
+      return;
+    }
+    app.vote(widget.n.id, Mark.lie, lieUrl: url);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final p = context.p;
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(22),
+      borderSide: BorderSide(color: p.line),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Which source shows it is a lie?', style: body(Fs.body, w: FontWeight.w700)),
+        const SizedBox(height: 6),
+        TextField(
+          key: const ValueKey('lie-source'),
+          controller: _url,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.go,
+          onSubmitted: (_) => _go(app),
+          onChanged: (_) => setState(() {}),
+          style: body(Fs.body),
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: 'Paste the link',
+            hintStyle: body(Fs.body, c: p.muted),
+            filled: true,
+            fillColor: p.soft,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            border: border,
+            enabledBorder: border,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Flexible(
+              child: Btn('Cancel', onTap: app.lieCancel, kind: BtnKind.ghost, height: 36),
+            ),
+            const SizedBox(width: 8),
+            Flexible(child: Btn('Mark as Lie', onTap: _url.text.trim().isEmpty ? null : () => _go(app), height: 36)),
+          ],
+        ),
       ],
     );
   }
@@ -871,9 +960,9 @@ class _VoteTab extends StatelessWidget {
 
 /// A vote sends a Λ up or a V down through its button, with a short glow.
 class _AvFx extends StatelessWidget {
-  const _AvFx({super.key, required this.up, required this.color});
+  const _AvFx({super.key, required this.up, required this.color, required this.glyph});
   final bool up;
-  final Color color;
+  final Color color, glyph;
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
@@ -896,7 +985,7 @@ class _AvFx extends StatelessWidget {
                 offset: Offset(0, dy),
                 child: Transform.scale(
                   scale: 0.5 + 0.9 * t,
-                  child: AvGlyph(up, s: 22, w: 3.2, color: Colors.white),
+                  child: AvGlyph(up, s: 22, w: 3.2, color: glyph),
                 ),
               ),
             ),
@@ -921,11 +1010,11 @@ class _PostTab extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('${n.title}.', style: body(12.5, h: 1.45)),
+        Text('${n.title}.', style: body(Fs.body, h: 1.45)),
         const SizedBox(height: 6),
         Text(
-          '${n.media} from ${n.outlet}, published in $from. ${n.side == Side.support ? 'It supports' : 'It disputes'} the headline “${s.title}”.',
-          style: body(12, c: p.muted, h: 1.45),
+          '${n.media} from ${n.outlet}${n.from.isEmpty ? '' : ', published in $from'}. ${n.side == Side.support ? 'It supports' : 'It disputes'} the headline “${s.title}”.',
+          style: body(Fs.meta, c: p.muted, h: 1.45),
         ),
         if (n.url.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -951,7 +1040,7 @@ class _VoicesTab extends StatelessWidget {
     final mine = app.clipsOn(n).where((c) => c.mine && c.state != ClipState.live).toList();
     final e = app.emoOf(n);
     final live = app.clipsOn(n).where((c) => c.state == ClipState.live).length;
-    Widget chip(Widget icon, bool on, Color c, String label, VoidCallback onTap) => Semantics(
+    Widget chip(Widget icon, bool on, Tone c, String label, VoidCallback onTap) => Semantics(
       button: true,
       selected: on,
       label: label,
@@ -962,9 +1051,9 @@ class _VoicesTab extends StatelessWidget {
           height: 26,
           margin: const EdgeInsets.only(right: 3),
           decoration: BoxDecoration(
-            color: on ? c : c.withValues(alpha: 0.1),
+            color: on ? c.fill(p.dark) : c.base.withValues(alpha: 0.1),
             shape: BoxShape.circle,
-            border: Border.all(color: c.withValues(alpha: on ? 1 : 0.4)),
+            border: Border.all(color: on ? c.fill(p.dark) : c.base.withValues(alpha: 0.4)),
           ),
           child: Center(child: icon),
         ),
@@ -986,11 +1075,11 @@ class _VoicesTab extends StatelessWidget {
               children: [
                 Text(
                   'Feel ',
-                  style: body(10.5, w: FontWeight.w800, c: p.muted),
+                  style: body(Fs.meta, w: FontWeight.w800, c: p.muted),
                 ),
-                for (final x in emotions.entries)
+                for (final x in emotionTones.entries)
                   chip(
-                    EmoIcon(x.key, s: 13, color: app.vfE == x.key ? Colors.white : x.value),
+                    EmoIcon(x.key, s: 13, color: app.vfE == x.key ? x.value.on(p.dark) : x.value.ink(p.dark)),
                     app.vfE == x.key,
                     x.value,
                     'Only ${x.key} voices',
@@ -1003,13 +1092,13 @@ class _VoicesTab extends StatelessWidget {
               children: [
                 Text(
                   'Mark ',
-                  style: body(10.5, w: FontWeight.w800, c: p.muted),
+                  style: body(Fs.meta, w: FontWeight.w800, c: p.muted),
                 ),
                 for (final m in Mark.values)
                   chip(
-                    StatusIcon(m, s: 12, color: app.vfS == m ? Colors.white : m.color),
+                    StatusIcon(m, s: 12, color: app.vfS == m ? m.tone.on(p.dark) : m.tone.ink(p.dark)),
                     app.vfS == m,
-                    m.color,
+                    m.tone,
                     'Only voices marked ${m.word}',
                     () => app.setVfS(m),
                   ),
@@ -1023,7 +1112,7 @@ class _VoicesTab extends StatelessWidget {
                 },
                 child: Text(
                   'Clear',
-                  style: body(11, w: FontWeight.w800, c: p.acc),
+                  style: body(Fs.meta, w: FontWeight.w800, c: p.acc),
                 ),
               ),
           ],
@@ -1035,7 +1124,7 @@ class _VoicesTab extends StatelessWidget {
             child: VoiceRow(c: c),
           ),
         if (L.isEmpty)
-          Text('No live voices${app.vfE != null || app.vfS != null ? ' match this filter' : ' right now'}.', style: body(12, c: p.muted))
+          Text('No live voices${app.vfE != null || app.vfS != null ? ' match this filter' : ' right now'}.', style: body(Fs.meta, c: p.muted))
         else
           for (final c in L)
             if (!mine.contains(c))
@@ -1045,7 +1134,7 @@ class _VoicesTab extends StatelessWidget {
               ),
         Text(
           '$live live · ${sumOf(e)} recorded. Voices delete after 30 min; their feeling and mark stay counted.',
-          style: body(10.5, c: p.muted, h: 1.35),
+          style: body(Fs.meta, c: p.muted, h: 1.35),
         ),
       ],
     );
@@ -1090,7 +1179,7 @@ class VoiceRow extends StatelessWidget {
                 Container(
                   width: 28,
                   height: 28,
-                  decoration: BoxDecoration(color: st == ClipState.live ? c.color : p.soft2, shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: st == ClipState.live ? c.tone.fill(p.dark) : p.soft2, shape: BoxShape.circle),
                   child: Tap(
                     onTap: st == ClipState.live ? () => app.play(c) : null,
                     label: playing ? 'Stop voice' : 'Play voice',
@@ -1101,7 +1190,7 @@ class VoiceRow extends StatelessWidget {
                               st == ClipState.failed ? Ic.alert : (playing ? Ic.pause : Ic.play),
                               s: 12,
                               w: 2.2,
-                              color: st == ClipState.live ? Colors.white : p.muted,
+                              color: st == ClipState.live ? c.tone.on(p.dark) : p.muted,
                             ),
                     ),
                   ),
@@ -1118,24 +1207,24 @@ class VoiceRow extends StatelessWidget {
                           EmoIcon(c.emo, s: 12),
                           Text(
                             c.emo,
-                            style: body(11, w: FontWeight.w800, c: c.color),
+                            style: body(Fs.meta, w: FontWeight.w800, c: c.tone.ink(p.dark)),
                           ),
                           if (c.st != null) ...[
-                            Text('·', style: body(11, c: p.muted)),
+                            Text('·', style: body(Fs.meta, c: p.muted)),
                             StatusIcon(c.st!, s: 11),
                             Text(
                               c.st!.word,
-                              style: body(11, w: FontWeight.w800, c: c.st!.color),
+                              style: body(Fs.meta, w: FontWeight.w800, c: c.st!.tone.ink(p.dark)),
                             ),
                           ],
-                          Text('· ${c.mine ? 'You, ' : ''}${countryName(c.cc)}', style: body(11, w: FontWeight.w700)),
+                          Text('· ${c.mine ? 'You, ' : ''}${countryName(c.cc)}', style: body(Fs.meta, w: FontWeight.w700)),
                         ],
                       ),
                       Text(
                         sub,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: body(10.5, c: p.muted),
+                        style: body(Fs.meta, c: p.muted),
                       ),
                       if (st == ClipState.live)
                         Padding(
@@ -1157,7 +1246,7 @@ class VoiceRow extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(right, style: mono(9, c: st == ClipState.failed ? neg : p.muted, ls: 0.02)),
+                    Text(right, style: mono(Fs.meta, c: st == ClipState.failed ? neg : p.muted, ls: 0.02)),
                     if (!c.mine && st == ClipState.live)
                       Semantics(
                         button: true,
@@ -1174,7 +1263,7 @@ class VoiceRow extends StatelessWidget {
                                 if (c.reports > 0)
                                   Text(
                                     ' ${c.reports}',
-                                    style: body(10, w: FontWeight.w700, c: c.myRep ? neg : p.muted),
+                                    style: body(Fs.meta, w: FontWeight.w700, c: c.myRep ? neg : p.muted),
                                   ),
                               ],
                             ),
@@ -1196,11 +1285,6 @@ class VoiceRow extends StatelessWidget {
                 ],
               ),
             ],
-            if (c.sample && st == ClipState.live)
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Padding(padding: EdgeInsets.only(top: 4), child: SampleTag()),
-              ),
           ],
         ),
       ),
@@ -1272,7 +1356,7 @@ class _Foot extends StatelessWidget {
                 if (n.reports > 0)
                   Text(
                     ' ${n.reports}',
-                    style: body(11, w: FontWeight.w700, c: n.myRep ? neg : p.muted),
+                    style: body(Fs.meta, w: FontWeight.w700, c: n.myRep ? neg : p.muted),
                   ),
               ],
             ),
@@ -1296,13 +1380,13 @@ class _Foot extends StatelessWidget {
                             'Record',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: body(12, w: FontWeight.w700),
+                            style: body(Fs.meta, w: FontWeight.w700),
                           ),
                         ),
                         const SizedBox(width: 4),
                         Text(
                           '$left/$voiceLimit',
-                          style: mono(9.5, w: FontWeight.w700, c: p.muted, ls: 0),
+                          style: mono(Fs.meta, w: FontWeight.w700, c: p.muted, ls: 0),
                         ),
                       ]
                     : [
@@ -1313,7 +1397,7 @@ class _Foot extends StatelessWidget {
                             'Next in ${mmss(app.nextVoiceIn(n))}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: body(12, w: FontWeight.w700, c: p.muted),
+                            style: body(Fs.meta, w: FontWeight.w700, c: p.muted),
                           ),
                         ),
                       ],
@@ -1332,7 +1416,7 @@ class _Foot extends StatelessWidget {
               const SizedBox(width: 4),
               Text(
                 'Claim',
-                style: body(12.5, w: FontWeight.w800, c: p.onAcc),
+                style: body(Fs.body, w: FontWeight.w800, c: p.onAcc),
               ),
             ],
           ),
@@ -1364,21 +1448,21 @@ class _RecPick extends StatelessWidget {
             child: Container(
               height: 36,
               decoration: BoxDecoration(
-                color: on ? m.color : m.color.withValues(alpha: 0.08),
+                color: on ? m.tone.fill(p.dark) : m.color.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: m.color.withValues(alpha: on ? 1 : 0.5), width: 1.5),
+                border: Border.all(color: on ? m.tone.fill(p.dark) : m.color.withValues(alpha: 0.5), width: 1.5),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  StatusIcon(m, s: 12, color: on ? Colors.white : m.color),
+                  StatusIcon(m, s: 12, color: on ? m.tone.on(p.dark) : m.tone.ink(p.dark)),
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
                       m.word,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: body(11, w: FontWeight.w800, c: on ? Colors.white : m.color),
+                      style: body(Fs.meta, w: FontWeight.w800, c: on ? m.tone.on(p.dark) : m.tone.ink(p.dark)),
                     ),
                   ),
                 ],
@@ -1394,14 +1478,14 @@ class _RecPick extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('How would you mark this claim?', style: body(13, w: FontWeight.w800)),
+        Text('How would you mark this claim?', style: body(Fs.body, w: FontWeight.w800)),
         const SizedBox(height: 6),
         Row(children: [opt(Mark.trust), const SizedBox(width: 4), opt(Mark.accurate), const SizedBox(width: 4), opt(Mark.rec)]),
         const SizedBox(height: 4),
         Row(children: [opt(Mark.misinfo), const SizedBox(width: 4), opt(Mark.bias), const SizedBox(width: 4), opt(Mark.lie)]),
         const SizedBox(height: 8),
-        Text('$used of $voiceLimit voices used on this claim in the last 30 min.', style: body(11, c: p.muted)),
-        Text('Then speak for up to 20 seconds. It posts with no name and is deleted after 30 minutes.', style: body(11, c: p.muted, h: 1.35)),
+        Text('$used of $voiceLimit voices used on this claim in the last 30 min.', style: body(Fs.meta, c: p.muted)),
+        Text('Then speak for up to 20 seconds. It posts with no name and is deleted after 30 minutes.', style: body(Fs.meta, c: p.muted, h: 1.35)),
         const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1441,7 +1525,7 @@ class _Recording extends StatelessWidget {
               child: Tap(
                 onTap: r.recording ? app.recStop : null,
                 label: 'Stop recording',
-                child: Center(child: Icn(Ic.stop, s: 20, color: Colors.white)),
+                child: Center(child: Icn(Ic.stop, s: 20, color: onFillLight)),
               ),
             ),
             const SizedBox(width: 12),
@@ -1456,17 +1540,17 @@ class _Recording extends StatelessWidget {
                         if (st != null && !r.asking)
                           TextSpan(
                             text: ' ${st.word}',
-                            style: TextStyle(color: st.color),
+                            style: TextStyle(color: st.tone.ink(p.dark)),
                           ),
                       ],
                     ),
-                    style: body(14, w: FontWeight.w800),
+                    style: body(Fs.body, w: FontWeight.w800),
                   ),
-                  Text('Tap to stop. Gone in 30 min.', style: body(11.5, c: p.muted)),
+                  Text('Tap to stop. Gone in 30 min.', style: body(Fs.meta, c: p.muted)),
                 ],
               ),
             ),
-            Text('0:${pad2((r.left / 1000).ceil())}', style: mono(18, w: FontWeight.w700, ls: 0)),
+            Text('0:${pad2((r.left / 1000).ceil())}', style: mono(Fs.title, w: FontWeight.w700, ls: 0)),
           ],
         );
       },
@@ -1519,7 +1603,7 @@ class _AttachFormState extends State<AttachForm> {
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: body(13),
+          style: body(Fs.body),
         ),
         const SizedBox(height: 6),
         Container(
@@ -1544,7 +1628,7 @@ class _AttachFormState extends State<AttachForm> {
                         child: Center(
                           child: Text(
                             sd.word,
-                            style: body(12, w: FontWeight.w700, c: app.side == sd ? sd.color : p.muted),
+                            style: body(Fs.meta, w: FontWeight.w700, c: app.side == sd ? sd.color : p.muted),
                           ),
                         ),
                       ),
@@ -1562,11 +1646,11 @@ class _AttachFormState extends State<AttachForm> {
           textInputAction: TextInputAction.go,
           onSubmitted: (_) => _go(app),
           onChanged: (_) => setState(() {}),
-          style: body(13.5),
+          style: body(Fs.body),
           decoration: InputDecoration(
             isDense: true,
             hintText: 'Paste a news, YouTube, TikTok, Facebook or X link',
-            hintStyle: body(12.5, c: p.muted),
+            hintStyle: body(Fs.body, c: p.muted),
             filled: true,
             fillColor: p.soft,
             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1591,12 +1675,12 @@ class _AttachFormState extends State<AttachForm> {
                   '${k.word} · ${hostOf(cleanUrl(raw) ?? raw)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: body(11.5, w: FontWeight.w700),
+                  style: body(Fs.meta, w: FontWeight.w700),
                 ),
               ),
             ] else
               Expanded(
-                child: Text('Already on the map? It counts as +1 there instead of a copy.', style: body(11, c: p.muted)),
+                child: Text('Already on the map? It counts as +1 there instead of a copy.', style: body(Fs.meta, c: p.muted)),
               ),
           ],
         ),
@@ -1639,10 +1723,10 @@ class HeadlineCard extends StatelessWidget {
             Expanded(
               child: Text(
                 'HEADLINE · ${s.city.toUpperCase()}',
-                style: mono(9.5, w: FontWeight.w700, c: p.acc),
+                style: mono(Fs.meta, w: FontWeight.w700, c: p.acc),
               ),
             ),
-            IconBtn(Ic.x, onTap: app.closeCard, label: 'Close', size: 32, iconSize: 14),
+            IconBtn(Ic.x, onTap: app.closeCard, label: 'Close', size: 44, iconSize: 16),
           ],
         ),
         if (s.imageUrl != null) ...[
@@ -1655,24 +1739,20 @@ class HeadlineCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
         ],
-        Text(s.title, style: body(14.5, w: FontWeight.w800, h: 1.28)),
+        Text(s.title, style: body(Fs.body, w: FontWeight.w800, h: 1.28)),
         if (s.summary.isNotEmpty) ...[
           const SizedBox(height: 4),
           Text(
             s.summary,
             maxLines: 4,
             overflow: TextOverflow.ellipsis,
-            style: body(12, c: p.muted, h: 1.45),
+            style: body(Fs.meta, c: p.muted, h: 1.45),
           ),
         ],
         const SizedBox(height: 8),
         AiBlock(s: s),
         const SizedBox(height: 10),
-        FeelLine(app.emoOf(root)),
-        const SizedBox(height: 8),
-        SidesLine(sideCount(root)),
-        const SizedBox(height: 8),
-        WhoJoined(partsOf(s, root.all.expand(app.clipsOn))),
+        _HeadlineActivity(storyId: s.id),
         const SizedBox(height: 10),
         if (app.attaching)
           AttachForm(to: root)
@@ -1680,12 +1760,44 @@ class HeadlineCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text('Headlines take no votes. Add a claim that backs or disputes it.', style: body(11, c: p.muted, h: 1.35)),
+                child: Text('Headlines take no votes. Add a claim that backs or disputes it.', style: body(Fs.meta, c: p.muted, h: 1.35)),
               ),
               const SizedBox(width: 8),
-              Btn('Claim', onTap: () => app.attachOpen(), icon: Ic.plus, height: 34),
+              Btn('Claim', onTap: () => app.attachOpen(), icon: Ic.plus, height: 44),
             ],
           ),
+      ],
+    );
+  }
+}
+
+class _HeadlineActivity extends StatelessWidget {
+  const _HeadlineActivity({required this.storyId});
+  final String storyId;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final metrics = app.headlineMetrics[storyId];
+    final failed = app.headlineErrors.contains(storyId);
+    if (failed || metrics == null) {
+      return Row(
+        children: [
+          Expanded(
+            child: Text(failed ? 'Activity unavailable. Try again.' : 'Loading activity…', style: body(Fs.meta, c: context.p.muted)),
+          ),
+          if (failed) Btn('Retry', onTap: () => app.loadHeadlineMetrics(storyId), height: 44),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FeelLine(metrics.feelings),
+        const SizedBox(height: 8),
+        SidesLine(metrics.claims),
+        const SizedBox(height: 8),
+        WhoJoined(metrics.parts, unknown: metrics.unknown),
       ],
     );
   }
@@ -1718,7 +1830,7 @@ class AiBlock extends StatelessWidget {
                 decoration: BoxDecoration(color: p.fg, borderRadius: BorderRadius.circular(4)),
                 child: Text(
                   'AI',
-                  style: mono(8.5, w: FontWeight.w800, c: p.bgSolid, ls: 0),
+                  style: mono(Fs.meta, w: FontWeight.w800, c: p.bgSolid, ls: 0),
                 ),
               ),
               const SizedBox(width: 6),
@@ -1727,7 +1839,7 @@ class AiBlock extends StatelessWidget {
                   'Headline by Grok · posted ${minsAgo(s.postedAt, app.now)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: body(11.5, w: FontWeight.w800),
+                  style: body(Fs.meta, w: FontWeight.w800),
                 ),
               ),
             ],
@@ -1752,7 +1864,7 @@ class AiBlock extends StatelessWidget {
                   ),
                 ],
               ),
-              style: body(10.5, c: p.muted, h: 1.4),
+              style: body(Fs.meta, c: p.muted, h: 1.4),
             ),
           ],
         ],

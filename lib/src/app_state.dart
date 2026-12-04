@@ -15,6 +15,7 @@ import 'package:uuid/uuid.dart';
 
 import 'api.dart';
 import 'geo.dart';
+import 'history_data.dart';
 import 'icons.dart';
 import 'links.dart';
 import 'models.dart';
@@ -52,14 +53,14 @@ abstract class GlobeHandle {
 }
 
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
-  AppState() {
+  AppState() : _api = Api() {
     WidgetsBinding.instance.addObserver(this);
     _init();
   }
 
   /// For widget tests: no storage, network, audio or timers; feed stories with [debugSeed].
   @visibleForTesting
-  AppState.test() {
+  AppState.test({Api? api}) : _api = api ?? Api() {
     _test = true;
     rater = '00000000-0000-4000-8000-000000000000';
     loading = false;
@@ -67,7 +68,92 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _test = false;
-  final _api = Api();
+  final Api _api;
+  bool _disposed = false;
+  final Map<String, HeadlineMetrics> headlineMetrics = {};
+  final Set<String> headlineLoading = {};
+  final Set<String> headlineErrors = {};
+  final Map<String, List<Map<String, dynamic>>> trendingData = {};
+  final Set<String> trendingErrors = {};
+  final Set<String> _trendingLoading = {};
+
+  Future<void> loadTrending(String id) async {
+    if (_disposed || !_trendingLoading.add(id)) return;
+    try {
+      final data = await _api.trending(id);
+      if (_disposed) return;
+      trendingData[id] = data;
+      trendingErrors.remove(id);
+      _trees.remove(id);
+    } catch (_) {
+      if (_disposed) return;
+      trendingData.remove(id);
+      trendingErrors.add(id);
+      _trees.remove(id);
+    } finally {
+      if (!_disposed) {
+        _trendingLoading.remove(id);
+        notifyListeners();
+      }
+    }
+  }
+
+  final Map<String, List<CycleStat>> histories = {};
+  final Map<String, List<MonthRow>> months = {};
+  final Set<String> historyLoading = {};
+  final Set<String> historyErrors = {};
+  int get historyCount => histories[storyId]?.length ?? 0;
+
+  Future<void> loadHistory(String id, String country) async {
+    if (_disposed || !historyLoading.add(id)) return;
+    historyErrors.remove(id);
+    notifyListeners();
+    try {
+      final results = await Future.wait<Object>([_api.history(id), _api.month(country)]);
+      if (_disposed) return;
+      histories[id] = results[0] as List<CycleStat>;
+      months[country] = results[1] as List<MonthRow>;
+      if (storyId == id) hcyc = math.max(0, historyCount - 1);
+    } catch (_) {
+      if (_disposed) return;
+      historyErrors.add(id);
+    } finally {
+      if (!_disposed) {
+        historyLoading.remove(id);
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Headlines to load again once their current load ends (a write landed during it).
+  final Set<String> _metricsStale = {};
+
+  Future<void> loadHeadlineMetrics(String id) async {
+    if (_disposed) return;
+    if (!headlineLoading.add(id)) {
+      _metricsStale.add(id);
+      return;
+    }
+    headlineErrors.remove(id);
+    notifyListeners();
+    try {
+      final metrics = await _api.headlineMetrics(id, rater: rater);
+      if (_disposed) return;
+      headlineMetrics[id] = metrics;
+      _trees.remove(id);
+      if (!_test) unawaited(loadTrending(id));
+    } catch (_) {
+      if (_disposed) return;
+      headlineErrors.add(id);
+    } finally {
+      if (!_disposed) {
+        headlineLoading.remove(id);
+        notifyListeners();
+        if (_metricsStale.remove(id)) unawaited(loadHeadlineMetrics(id));
+      }
+    }
+  }
+
   // Created on first use, so tests never touch the audio plugin.
   late final _player = AudioPlayer();
   SharedPreferences? _sp;
@@ -139,8 +225,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   HistView hview = HistView.story;
   HLayer hlayer = HLayer.votes;
 
-  /// Cycle picked on the history scrubber, 0..[cycles]-1 (the last is now).
-  int hcyc = cycles - 1;
+  /// Index in the API's recorded cycles, oldest first.
+  int hcyc = 0;
 
   /// Country tapped on the history map.
   String? hcc;
@@ -164,13 +250,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, (Story, LinkNode)> _trees = {};
   final List<LinkVoice> _mine = [];
   List<LinkVoice> _pub = const [];
-  final Map<String, (int, List<LinkVoice>)> _samples = {};
   String? playing;
   late final Recorder rec = Recorder(_recorded);
   final _sfx = Sounds();
 
-  Timer? _tick, _poll, _voicePoll, _toastT, _playT, _flashT, _trendT;
-  final Map<String, (LinkNode, CycleStat)> _cyc = {};
+  Timer? _tick, _poll, _voicePoll, _toastT, _flashT, _trendT;
   StreamSubscription<PlayerState>? _playSub;
 
   static const _prefsKey = 'mapvot:prefs';
@@ -192,12 +276,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     welcome = !welcomed;
     rater = sp.getString(_raterKey) ?? const Uuid().v4();
     await sp.setString(_raterKey, rater);
-    store = LinkStore.decode(sp.getString(_linksKey), DateTime.now());
+    // Claims, marks and reports are saved by mapvot-api now; drop what older versions kept here.
+    await sp.remove(_linksKey);
     notifyListeners();
 
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
     _poll = Timer.periodic(const Duration(seconds: 60), (_) => load());
-    _voicePoll = Timer.periodic(const Duration(seconds: 30), (_) => loadVoices());
+    _voicePoll = Timer.periodic(const Duration(seconds: 30), (_) {
+      loadVoices();
+      if (storyId != null) loadHeadlineMetrics(storyId!);
+    });
     _playSub = _player.playerStateStream.listen((s) {
       if (s.processingState == ProcessingState.completed) {
         playing = null;
@@ -221,6 +309,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       load();
       loadVoices();
+      if (storyId != null) loadHeadlineMetrics(storyId!);
     }
   }
 
@@ -241,7 +330,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// voices live on links; the API doesn't record that link yet.
   Future<void> loadVoices() async {
     try {
-      final r = await _api.voices();
+      final r = await _api.voices(rater: rater);
       _pub = r.supported ? r.voices.where((c) => c.linkId.isNotEmpty).toList() : const [];
       notifyListeners();
     } catch (_) {
@@ -261,7 +350,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     byId = {for (final x in stories) x.id: x};
     // Keep a tree while its story is unchanged, so its pages and selection stay put.
     _trees.removeWhere((id, t) => !identical(byId[id], t.$1));
-    _cyc.clear();
     if (storyId != null && !byId.containsKey(storyId)) {
       storyId = null;
       _clearLink();
@@ -295,7 +383,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (s == null) return null;
     final t = _trees[id];
     if (t != null && identical(t.$1, s)) return t.$2;
-    final root = buildTree(s, store);
+    final root = buildTree(s, store, links: headlineMetrics[id]?.links);
+    for (final row in trendingData[id] ?? <Map<String, dynamic>>[]) {
+      final n = root.find((row['link'] as Map)['id'] as String);
+      if (n == null) continue;
+      final hour = row['hour'] as Map;
+      n.hour = Activity((hour['votes'] as num).toInt(), (hour['voices'] as num).toInt(), (hour['links'] as num).toInt());
+      n.rising = row['rising'] as bool;
+    }
     _trees[id] = (s, root);
     return root;
   }
@@ -327,27 +422,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /* ---- voices on links ---- */
 
-  List<LinkVoice> _sampleFor(LinkNode root) {
-    final slot = now.millisecondsSinceEpoch ~/ 600000;
-    final c = _samples[root.id];
-    if (c != null && c.$1 == slot) return c.$2;
-    final L = sampleClips(root, now);
-    _samples[root.id] = (slot, L);
-    return L;
-  }
-
-  /// Voices on a link: the reader's own first (expired ones stay, marked), then public
-  /// clips, then sample clips still alive.
+  /// Voices on a link: the reader's recordings, then actual public clips.
   List<LinkVoice> clipsOn(LinkNode n) {
     if (n.root) return const [];
-    final r = tree(n.storyId);
     final mine = _mine.where((c) => c.linkId == n.id);
     final ids = {for (final c in mine) c.id};
-    return [
-      ...mine,
-      ..._pub.where((c) => c.linkId == n.id && !ids.contains(c.id) && c.exp.isAfter(now)),
-      if (r != null) ..._sampleFor(r).where((c) => c.linkId == n.id && c.exp.isAfter(now)),
-    ];
+    return [...mine, ..._pub.where((c) => c.linkId == n.id && !ids.contains(c.id) && c.exp.isAfter(now))];
   }
 
   int voicesOnStory(LinkNode root) => root.all.fold(0, (a, n) => a + clipsOn(n).length);
@@ -359,7 +439,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         if (c.state != ClipState.expired && (vfE == null || c.emo == vfE) && (vfS == null || c.st == vfS)) c,
     ];
     for (final c in L) {
-      c.myRep = store.reps.contains(c.id);
+      if (!_remoteVoice(c)) c.myRep = store.reps.contains(c.id);
     }
     return [...L.where((c) => !c.sunk), ...L.where((c) => c.sunk)];
   }
@@ -370,6 +450,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final out = {for (final e in emotions.keys) e: 0};
     for (final x in n.root ? n.all.where((q) => !q.root) : [n]) {
       x.emoBase.forEach((e, v) => out[e] = (out[e] ?? 0) + v);
+      if (x.persisted) continue; // Saved cumulative totals already include public clips.
       for (final c in clipsOn(x)) {
         if (c.state == ClipState.live && out.containsKey(c.emo)) out[c.emo] = out[c.emo]! + 1;
       }
@@ -392,13 +473,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// One cycle of a headline's history.
-  CycleStat cycleOf(LinkNode root, int c) {
-    final key = '${root.id}|$c';
-    final hit = _cyc[key];
-    if (hit != null && identical(hit.$1, root)) return hit.$2;
-    final st = cycleStat(root, c, emoOf);
-    _cyc[key] = (root, st);
-    return st;
+  CycleStat? cycleOf(LinkNode root, int c) {
+    final saved = histories[root.storyId];
+    return saved == null || c < 0 || c >= saved.length ? null : saved[c];
   }
 
   /// Plays a tap sound, except while recording (the mic would pick it up).
@@ -441,13 +518,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     welcome = false;
     cc = s.cc;
     storyId = id;
+    if (!_test) unawaited(loadHeadlineMetrics(id));
     lens = Lens.map;
     picker = false;
     zout = false;
     mapOnly = false;
     trend = null;
     pg.clear();
-    hcyc = cycles - 1;
+    hcyc = math.max(0, historyCount - 1);
     hcc = null;
     hview = HistView.story;
     notifyListeners();
@@ -483,6 +561,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     closeTrend();
     lens = l;
     hcc = null;
+    if (l == Lens.history && story != null && !_test) unawaited(loadHistory(story!.id, story!.cc));
     notifyListeners();
     _frame();
   }
@@ -499,7 +578,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void setHcyc(int c) {
-    hcyc = c.clamp(0, cycles - 1);
+    hcyc = c.clamp(0, math.max(0, historyCount - 1));
     notifyListeners();
   }
 
@@ -513,6 +592,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   void openHistoryOf(String id) {
     openStory(id);
     lens = Lens.history;
+    if (story != null && !_test) unawaited(loadHistory(story!.id, story!.cc));
     hview = HistView.story;
     notifyListeners();
     _frame();
@@ -551,6 +631,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Story-style slides: the topic, then the five hottest claims. Each one advances by itself.
   void openTrend() {
     if (root == null) return;
+    if (!_test && storyId != null) unawaited(loadTrending(storyId!));
     stopMedia();
     hopen = false;
     mapOnly = false;
@@ -680,6 +761,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     recSt = null;
     vfE = null;
     vfS = null;
+    lieAsk = null;
   }
 
   /// Closes the open card; the claim's own claims stay around it.
@@ -750,21 +832,77 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  /* ---- saving what the reader does ---- */
+
+  /// A saved claim's marks and reports go to mapvot-api. Before a headline's claims load, its
+  /// article claims exist only on this phone; outside tests, nothing is done on them.
+  bool _canSave(LinkNode n) {
+    if (n.persisted || _test) return true;
+    toast(_offlineMsg, Ic.alert);
+    return false;
+  }
+
+  static const _offlineMsg = "This headline's claims haven't loaded yet. Check your connection and try again.";
+
+  bool _remoteVoice(LinkVoice c) => !_test && isServerId(c.id);
+
+  /// Sends a change already shown on screen; on failure takes it back and says why.
+  Future<void> _save(String storyId, Future<void> Function() send, VoidCallback undo, String failed) async {
+    try {
+      await send();
+      if (!_disposed) unawaited(loadHeadlineMetrics(storyId));
+    } catch (e) {
+      if (_disposed) return;
+      undo();
+      _trees.remove(storyId);
+      toast(_why(e, failed), Ic.alert);
+      notifyListeners();
+    }
+  }
+
+  String _why(Object e, String fallback) => switch (e) {
+    ApiError(code: 'too_deep') => 'Claims can only go $_maxDepth levels deep.',
+    ApiError(code: 'story_full') => 'This headline has as many claims as it can hold.',
+    ApiError(code: 'invalid_url') => "That doesn't look like a link. Paste a full web address.",
+    ApiError(code: 'parent_not_found') || ApiError(status: 404) => 'That claim is gone. Pull the map to refresh.',
+    ApiError(status: 409) => 'This cycle has closed. Claims reopen with the next one.',
+    ApiError(status: 429) => "You're going fast. Try again in a few minutes.",
+    _ => fallback,
+  };
+
+  static const _maxDepth = 4;
+
   /// Reports a claim, or takes the report back. Nothing is deleted: enough reports sink it.
   void reportClaim(String id) {
     final n = root?.find(id);
-    if (n == null || n.root) return;
+    if (n == null || n.root || !_canSave(n)) return;
     n.myRep = !n.myRep;
-    n.myRep ? store.reps.add(id) : store.reps.remove(id);
-    _saveLinks();
-    toast(n.myRep ? 'Reported. At $claimReportLimit reports it moves below the other claims.' : 'Report taken back.', Ic.alert);
+    final on = n.myRep;
+    toast(on ? 'Reported. At $claimReportLimit reports it moves below the other claims.' : 'Report taken back.', Ic.alert);
+    if (!n.persisted) {
+      on ? store.reps.add(id) : store.reps.remove(id);
+      return;
+    }
+    unawaited(
+      _save(n.storyId, () => _api.reportLink(id, on, country: home, rater: rater), () => n.myRep = !on, "Couldn't save your report. Try again."),
+    );
   }
 
   void reportVoice(LinkVoice c) {
+    if (!_test && !isServerId(c.id)) {
+      toast('This voice is still uploading.', Ic.alert);
+      return;
+    }
     c.myRep = !c.myRep;
-    c.myRep ? store.reps.add(c.id) : store.reps.remove(c.id);
-    _saveLinks();
-    toast(c.myRep ? 'Reported. At $voiceReportLimit reports a voice drops to the bottom.' : 'Report taken back.', Ic.alert);
+    final on = c.myRep;
+    toast(on ? 'Reported. At $voiceReportLimit reports a voice drops to the bottom.' : 'Report taken back.', Ic.alert);
+    if (!_remoteVoice(c)) {
+      on ? store.reps.add(c.id) : store.reps.remove(c.id);
+      return;
+    }
+    unawaited(
+      _save(c.storyId, () => _api.reportVoice(c.id, on, country: home, rater: rater), () => c.myRep = !on, "Couldn't save your report. Try again."),
+    );
   }
 
   void nextPage(String id, int delta) {
@@ -776,21 +914,45 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  /// One mark per link; the same mark again takes it back.
-  void vote(String id, Mark m) {
-    final n = root?.find(id);
-    if (n == null) return;
-    _click(Sfx.vote);
-    n.my = n.my == m ? null : m;
-    if (n.my == null) {
-      store.votes.remove(id);
-      vfx = null;
-    } else {
-      store.votes[id] = n.my!;
-      vfx = m == Mark.unrel ? null : (id: id, m: m, t: DateTime.now().millisecondsSinceEpoch);
-    }
-    _saveLinks();
+  /// The claim asking for the source that shows it lies, before a Lie mark is saved.
+  String? lieAsk;
+
+  void lieCancel() {
+    lieAsk = null;
     notifyListeners();
+  }
+
+  /// One mark per link; the same mark again takes it back. A Lie mark on a saved claim needs
+  /// [lieUrl], the source that shows it; without one this asks for it first.
+  void vote(String id, Mark m, {String? lieUrl}) {
+    final n = root?.find(id);
+    if (n == null || !_canSave(n)) return;
+    final was = n.my;
+    final next = was == m ? null : m;
+    if (n.persisted && next == Mark.lie && lieUrl == null) {
+      lieAsk = id;
+      notifyListeners();
+      return;
+    }
+    lieAsk = null;
+    _click(Sfx.vote);
+    n.my = next;
+    vfx = next == null || next == Mark.unrel ? null : (id: id, m: next, t: DateTime.now().millisecondsSinceEpoch);
+    notifyListeners();
+    if (!n.persisted) {
+      if (next == null) {
+        store.votes.remove(id);
+      } else {
+        store.votes[id] = next;
+      }
+      return;
+    }
+    unawaited(
+      _save(n.storyId, () => _api.mark(id, next == null ? null : markKey(next), lieUrl: lieUrl, country: home, rater: rater), () {
+        n.my = was;
+        vfx = null;
+      }, "Couldn't save your vote. Try again."),
+    );
   }
 
   /// Opens the form to add a claim to the open claim, else to the claim whose claims are
@@ -832,35 +994,69 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       return false;
     }
     final to = selected ?? r;
+    // The API keeps every claim; on the phone only until the headline's claims load (tests).
+    if (!_test) {
+      if (!to.root && !to.persisted) {
+        toast(_offlineMsg, Ic.alert);
+        return false;
+      }
+      attaching = false;
+      notifyListeners();
+      unawaited(_attachSaved(st.id, to.root ? null : to.id, side, url));
+      return true;
+    }
     final key = normUrl(url);
     final hit = r.all.where((x) => !x.root && normUrl(x.url) == key).firstOrNull;
     attaching = false;
     if (hit != null) {
       hit.plus++;
       store.plus[hit.id] = hit.plus;
-      _saveLinks();
-      final parent = hit.parent!;
-      nsel = parent.root ? null : parent.id;
-      _resetCard();
-      hopen = false;
-      pg[parent.id] = sidePage(parent, hit.side, 0).all.indexOf(hit) ~/ perSide;
-      _flash(hit.id);
-      toast('Already on the map. Counted as +1 there.', Ic.link);
+      _showClaim(hit, false);
     } else {
       final id = '${to.id}${to.root ? '-u' : '.u'}${DateTime.now().millisecondsSinceEpoch}';
       store.added.add(AddedLink(id: id, story: st.id, parent: to.id, side: side, url: url, from: home, at: DateTime.now()));
-      _saveLinks();
       _trees.remove(st.id);
-      nsel = to.root ? null : to.id;
-      _resetCard();
-      hopen = false;
-      pg[to.id] = 0;
-      _flash(id);
-      toast('Claim added. Tap it to vote or add a voice.', Ic.link);
+      final n = tree(st.id)?.find(id);
+      if (n != null) _showClaim(n, true);
     }
     notifyListeners();
     _frame();
     return true;
+  }
+
+  Future<void> _attachSaved(String storyId, String? parentId, Side sd, String url) async {
+    try {
+      final (id, created) = await _api.addLink(storyId, url: url, against: sd == Side.against, parentId: parentId, country: home, rater: rater);
+      if (_disposed) return;
+      // Wait for the claims to come back with it, then show it where it landed.
+      await loadHeadlineMetrics(storyId);
+      while (!_disposed && headlineLoading.contains(storyId)) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (_disposed || storyId != this.storyId) return;
+      final n = root?.find(id);
+      if (n == null) {
+        toast(created ? 'Claim added.' : 'Already on the map. Counted as +1 there.', Ic.link);
+      } else {
+        _showClaim(n, created);
+      }
+      notifyListeners();
+      _frame();
+    } catch (e) {
+      if (_disposed) return;
+      toast(_why(e, "Couldn't add your claim. Try again."), Ic.alert);
+    }
+  }
+
+  /// Moves to a claim just added (or counted +1) and flashes it.
+  void _showClaim(LinkNode n, bool created) {
+    final parent = n.parent!;
+    nsel = parent.root ? null : parent.id;
+    _resetCard();
+    hopen = false;
+    pg[parent.id] = math.max(0, sidePage(parent, n.side, 0).all.indexOf(n)) ~/ perSide;
+    _flash(n.id);
+    toast(created ? 'Claim added. Tap it to vote or add a voice.' : 'Already on the map. Counted as +1 there.', Ic.link);
   }
 
   void _flash(String id) {
@@ -927,7 +1123,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
     // The start beep plays first, so the recording doesn't pick it up.
     _sfx.play(Sfx.recStart);
-    Future.delayed(Duration(milliseconds: Sounds.enabled ? Sounds.startMs + 60 : 0), rec.start);
+    Future.delayed(Duration(milliseconds: Sounds.enabled ? Sounds.startMs + 60 : 0), () async {
+      if (_disposed || _recOn != n.id) return;
+      try {
+        await rec.start();
+      } catch (_) {
+        if (_disposed) return;
+        _recOn = null;
+        toast('Could not record. Allow microphone access and try again.', Ic.mic);
+      }
+    });
   }
 
   void recStop() => rec.stop();
@@ -938,6 +1143,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final st = story;
     _sfx.play(Sfx.recStop);
     if (n == null || st == null) return;
+    if (r.path == null && !_test) {
+      toast('No audio was recorded. Please try again.', Ic.mic);
+      return;
+    }
     final c = LinkVoice(
       id: 'me-${DateTime.now().millisecondsSinceEpoch}',
       storyId: st.id,
@@ -982,7 +1191,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         country: c.cc,
         picks: const [],
         rater: rater,
-        status: c.st?.name,
+        status: c.st == null ? null : markKey(c.st!),
         linkId: c.linkId,
         linkUrl: n?.url,
       );
@@ -998,6 +1207,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         ..prog = 1;
       _sfx.play(Sfx.posted);
       toast('Posted. It disappears in 30 minutes.', Ic.mic);
+      unawaited(loadHeadlineMetrics(c.storyId));
     } else {
       c.state = ClipState.failed;
       _sfx.play(Sfx.failed);
@@ -1027,7 +1237,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   bool _playerUsed = false;
 
   void stopPlayback() {
-    _playT?.cancel();
     if (_playerUsed) _player.stop();
     if (playing != null) {
       playing = null;
@@ -1038,7 +1247,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> play(LinkVoice c) async {
     final was = playing;
     stopPlayback();
-    if (was == c.id || c.state != ClipState.live) return;
+    if (was == c.id || c.state != ClipState.live || (c.path == null && c.url == null)) return;
     playing = c.id;
     notifyListeners();
     if (c.path != null || c.url != null) {
@@ -1058,14 +1267,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
           notifyListeners();
         }
       }
-    } else {
-      // Sample clips have no audio; the waveform plays for the clip's length.
-      _playT = Timer(Duration(seconds: c.dur), () {
-        if (playing == c.id) {
-          playing = null;
-          notifyListeners();
-        }
-      });
     }
   }
 
@@ -1100,16 +1301,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   void _savePrefs() => _sp?.setString(_prefsKey, jsonEncode({'home': home, 'welcomed': welcomed}));
 
-  void _saveLinks() => _sp?.setString(_linksKey, store.encode());
-
   @override
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
     _poll?.cancel();
     _voicePoll?.cancel();
     _toastT?.cancel();
-    _playT?.cancel();
     _flashT?.cancel();
     _trendT?.cancel();
     anchor.dispose();

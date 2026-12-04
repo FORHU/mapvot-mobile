@@ -1,6 +1,5 @@
 // Records up to 20 seconds from the microphone into a temp .m4a (AAC in MP4) on this
-// device; VoiceFlow decides whether to publish it. Without mic access it still runs the
-// timer, so the flow can be tried, and reports `simulated`.
+// device; VoiceFlow decides whether to publish it. Microphone failures stop recording.
 
 import 'dart:async';
 import 'dart:io';
@@ -26,6 +25,7 @@ class Recorder extends ChangeNotifier {
   final void Function(Recording) onDone;
 
   /// Tests turn this off: there is no microphone plugin there, so every take is simulated.
+  @visibleForTesting
   static bool useMic = true;
 
   // Created on first use, so a screen that never records never touches the plugin.
@@ -72,8 +72,13 @@ class Recorder extends ChangeNotifier {
           levels = List.of(hist);
         });
       }
-    } catch (_) {
-      // Mic blocked or missing: run the timer anyway.
+    } catch (_) {}
+    if (useMic && !_usingMic) {
+      asking = false;
+      _done = true;
+      await _cleanup();
+      _notify();
+      throw StateError('Microphone unavailable');
     }
     asking = false;
     if (_done) {

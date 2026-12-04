@@ -167,7 +167,7 @@ class _Welcome extends StatelessWidget {
           const SizedBox(height: 14),
           Text(
             'GLOBAL SENTIMENT OBSERVATORY',
-            style: mono(10.5, w: FontWeight.w700, c: p.acc, ls: 0.1),
+            style: mono(Fs.meta, w: FontWeight.w700, c: p.acc, ls: 0.1),
           ),
           const SizedBox(height: 8),
           Text.rich(
@@ -181,7 +181,7 @@ class _Welcome extends StatelessWidget {
                 const TextSpan(text: ' around the world.'),
               ],
             ),
-            style: display(30, w: FontWeight.w800, h: 1.04),
+            style: display(Fs.display, w: FontWeight.w800, h: 1.04),
           ),
           const SizedBox(height: 14),
           for (final (ic, b, t) in [
@@ -207,7 +207,7 @@ class _Welcome extends StatelessWidget {
                           TextSpan(text: t),
                         ],
                       ),
-                      style: body(13.5, h: 1.4),
+                      style: body(Fs.body, h: 1.4),
                     ),
                   ),
                 ],
@@ -229,7 +229,7 @@ class _Welcome extends StatelessWidget {
                 icon: Icn(Ic.down, s: 18, color: p.fg),
                 dropdownColor: p.surface,
                 borderRadius: BorderRadius.circular(18),
-                style: body(15, w: FontWeight.w700, c: p.fg),
+                style: body(Fs.body, w: FontWeight.w700, c: p.fg),
                 items: [for (final c in opts) DropdownMenuItem(value: c, child: Text(app.nameOf(c)))],
                 onChanged: (v) {
                   if (v != null) app.setHome(v);
@@ -353,13 +353,13 @@ class _CountryTop extends StatelessWidget {
                             TextSpan(text: app.nameOf(app.cc)),
                             TextSpan(
                               text: '  $sub',
-                              style: body(12.5, c: p.muted),
+                              style: body(Fs.body, c: p.muted),
                             ),
                           ],
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: body(14, w: FontWeight.w700),
+                        style: body(Fs.body, w: FontWeight.w700),
                       ),
                     ),
                     Icn(app.picker ? Ic.up : Ic.down, s: 18, color: p.fg),
@@ -386,7 +386,7 @@ class _CountryTop extends StatelessWidget {
                       const SizedBox(width: 6),
                       Text(
                         ci.reset,
-                        style: mono(10.5, w: FontWeight.w700, c: p.muted, ls: 0),
+                        style: mono(Fs.meta, w: FontWeight.w700, c: p.muted, ls: 0),
                       ),
                     ],
                   ),
@@ -428,7 +428,7 @@ class _CountryTop extends StatelessWidget {
                   '${n > 4 ? 'Top 4 of $n' : '$n'} headline${n == 1 ? '' : 's'} around ${app.nameOf(app.cc)} · tap one',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: body(12, w: FontWeight.w700),
+                  style: body(Fs.meta, w: FontWeight.w700),
                 ),
               ),
             ],
@@ -454,7 +454,7 @@ class _CountryTop extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('TODAY IN ${app.nameOf(app.cc).toUpperCase()} · LOADING…', style: mono(10, c: p.muted)),
+            Text('TODAY IN ${app.nameOf(app.cc).toUpperCase()} · LOADING…', style: mono(Fs.meta, c: p.muted)),
             for (var i = 0; i < 3; i++)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -472,7 +472,7 @@ class _CountryTop extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 10),
-            Text("Fetching today's headlines…", style: body(12, c: p.muted)),
+            Text("Fetching today's headlines…", style: body(Fs.meta, c: p.muted)),
           ],
         ),
       ),
@@ -512,7 +512,7 @@ class _CountryTop extends StatelessWidget {
                     children: [
                       _CcTag(c, d: 28),
                       const SizedBox(width: 6),
-                      Text(app.nameOf(c), style: body(12.5, w: FontWeight.w700)),
+                      Text(app.nameOf(c), style: body(Fs.body, w: FontWeight.w700)),
                     ],
                   ),
                 ),
@@ -551,13 +551,13 @@ class _State extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: body(15, w: FontWeight.w800),
+              style: body(Fs.body, w: FontWeight.w800),
             ),
             const SizedBox(height: 6),
             Text(
               text,
               textAlign: TextAlign.center,
-              style: body(12.5, c: p.muted, h: 1.45),
+              style: body(Fs.body, c: p.muted, h: 1.45),
             ),
             const SizedBox(height: 12),
             child,
@@ -580,54 +580,99 @@ class _Picker extends StatelessWidget {
         final d = app.ofCountry(b).length - app.ofCountry(a).length;
         return d != 0 ? d : app.nameOf(a).compareTo(app.nameOf(b));
       });
-    return Glass(
-      radius: 22,
-      padding: const EdgeInsets.all(8),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
-        child: GridView.builder(
-          shrinkWrap: true,
-          padding: EdgeInsets.zero,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisExtent: 44,
-            crossAxisSpacing: 4,
-            mainAxisSpacing: 4,
-          ),
-          itemCount: list.length,
-          itemBuilder: (_, i) {
-            final c = list[i];
-            final n = app.ofCountry(c).length;
-            final on = c == app.cc;
-            return Container(
-              decoration: BoxDecoration(color: on ? p.soft2 : null, borderRadius: BorderRadius.circular(14)),
-              child: Tap(
-                onTap: () => app.pickCountry(c),
-                radius: 14,
-                label: '${app.nameOf(c)}, ${n == 0 ? 'no issues yet' : '$n issues'}',
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context);
+        final columns = constraints.maxWidth >= 520 && scale.scale(13) <= 18 ? 2 : 1;
+        final rowHeight = math.max(56.0, scale.scale(13) * 2.4 + 16);
+        return Glass(
+          radius: 22,
+          padding: const EdgeInsets.all(8),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
                   child: Row(
                     children: [
-                      _CcTag(c, d: 28),
-                      const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          app.nameOf(c),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: body(13, w: FontWeight.w600),
-                        ),
+                        child: Text('Choose a country', style: body(Fs.body, w: FontWeight.w800)),
                       ),
-                      Text(n == 0 ? 'none yet' : '$n', style: body(11.5, c: p.muted)),
+                      IconBtn(Ic.x, onTap: app.togglePicker, label: 'Close country picker', size: 44, iconSize: 16),
                     ],
                   ),
                 ),
-              ),
-            );
-          },
-        ),
-      ),
+                Flexible(
+                  child: Scrollbar(
+                    child: GridView.builder(
+                      key: const ValueKey('country-picker-list'),
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        mainAxisExtent: rowHeight,
+                        crossAxisSpacing: 4,
+                        mainAxisSpacing: 4,
+                      ),
+                      itemCount: list.length,
+                      itemBuilder: (_, i) {
+                        final c = list[i];
+                        final n = app.ofCountry(c).length;
+                        final on = c == app.cc;
+                        final count = app.loading
+                            ? 'Loading'
+                            : app.error != null && app.stories.isEmpty
+                            ? 'Unavailable'
+                            : n == 0
+                            ? 'No issues'
+                            : '$n';
+                        return Semantics(
+                          selected: on,
+                          child: Container(
+                            key: ValueKey('country-option-$c'),
+                            decoration: BoxDecoration(color: on ? p.soft2 : null, borderRadius: BorderRadius.circular(14)),
+                            child: Tap(
+                              onTap: () => app.pickCountry(c),
+                              radius: 14,
+                              label:
+                                  '${app.nameOf(c)}, ${app.loading || (app.error != null && app.stories.isEmpty)
+                                      ? count
+                                      : n == 0
+                                      ? 'no issues yet'
+                                      : '$n issues'}',
+                              child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Row(
+                                  children: [
+                                    _CcTag(c, d: 28),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        app.nameOf(c),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: body(Fs.body, w: FontWeight.w600),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(count, style: body(Fs.meta, c: p.muted)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -648,7 +693,7 @@ class _Crumbs extends StatelessWidget {
     final path = f == null ? const <LinkNode>[] : f.path.skip(1).toList();
     Widget sep() => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 3),
-      child: Text('›', style: body(14, c: p.muted)),
+      child: Text('›', style: body(Fs.body, c: p.muted)),
     );
     Widget step(String t, VoidCallback? onTap, bool current) => Flexible(
       child: Tap(
@@ -660,7 +705,7 @@ class _Crumbs extends StatelessWidget {
             t,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: body(12.5, w: current ? FontWeight.w800 : FontWeight.w600, c: current ? p.fg : p.muted),
+            style: body(Fs.body, w: current ? FontWeight.w800 : FontWeight.w600, c: current ? p.fg : p.muted),
           ),
         ),
       ),
@@ -689,7 +734,7 @@ class _Crumbs extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Text(
                       s.cc,
-                      style: mono(11, w: FontWeight.w700, c: p.muted),
+                      style: mono(Fs.meta, w: FontWeight.w700, c: p.muted),
                     ),
                   ),
                 ),
@@ -720,7 +765,7 @@ class _Crumbs extends StatelessWidget {
                   children: [
                     Icn(Ic.pulse, s: 13, w: 2.4, color: p.acc),
                     const SizedBox(width: 4),
-                    Text('Trending', style: body(11.5, w: FontWeight.w800)),
+                    Text('Trending', style: body(Fs.meta, w: FontWeight.w800)),
                   ],
                 ),
               ),
@@ -769,7 +814,7 @@ class _StatusFilter extends StatelessWidget {
               height: 34,
               margin: const EdgeInsets.symmetric(horizontal: 1),
               decoration: BoxDecoration(color: up ? holdsUpColor : fallsColor, borderRadius: BorderRadius.circular(12)),
-              child: Center(child: AvGlyph(up, s: 15, w: 3.2, color: Colors.white)),
+              child: Center(child: AvGlyph(up, s: 15, w: 3.2, color: onFillLight)),
             ),
           ),
         ),
@@ -805,16 +850,16 @@ class _StatusFilter extends StatelessWidget {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            StatusIcon(m, s: 13, color: app.hidden.contains(m) ? p.muted : m.color),
+                            StatusIcon(m, s: 13, color: app.hidden.contains(m) ? p.muted : m.tone.ink(p.dark)),
                             if (m != Mark.unrel)
                               Text(
                                 m.short,
                                 maxLines: 1,
                                 overflow: TextOverflow.clip,
                                 style: body(
-                                  8,
+                                  Fs.meta,
                                   w: FontWeight.w800,
-                                  c: app.hidden.contains(m) ? p.muted : m.color,
+                                  c: app.hidden.contains(m) ? p.muted : m.tone.ink(p.dark),
                                 ).copyWith(decoration: app.hidden.contains(m) ? TextDecoration.lineThrough : null),
                               ),
                           ],
@@ -862,7 +907,7 @@ class _LensBar extends StatelessWidget {
                         const SizedBox(width: 6),
                         Text(
                           t,
-                          style: body(12.5, w: FontWeight.w700, c: app.lens == l ? p.chipOnFg : p.muted),
+                          style: body(Fs.body, w: FontWeight.w700, c: app.lens == l ? p.chipOnFg : p.muted),
                         ),
                       ],
                     ),
@@ -999,8 +1044,8 @@ class _TrendTop extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text("What's trending", style: body(13.5, w: FontWeight.w800)),
-                    Text('${s.city}, ${s.cc} · right now', style: body(11, c: p.muted)),
+                    Text("What's trending", style: body(Fs.body, w: FontWeight.w800)),
+                    Text('${s.city}, ${s.cc} · right now', style: body(Fs.meta, c: p.muted)),
                   ],
                 ),
               ),
@@ -1033,22 +1078,23 @@ class _TrendSheet extends StatelessWidget {
         children: [
           Text(
             label,
-            style: body(10.5, w: FontWeight.w800, c: p.muted),
+            style: body(Fs.meta, w: FontWeight.w800, c: p.muted),
           ),
           const SizedBox(height: 3),
           bar,
           const SizedBox(height: 3),
-          Text.rich(line, style: body(11, c: p.muted)),
+          Text.rich(line, style: body(Fs.meta, c: p.muted)),
         ],
       ),
     );
     InlineSpan feel(Map<String, int> e) {
+      if (sumOf(e) == 0) return const TextSpan(text: 'No voices yet');
       final t = math.max(1, sumOf(e)), top = topEmo(e);
       return TextSpan(
         children: [
           TextSpan(
             text: '$top ${(e[top]! / t * 100).round()}%',
-            style: TextStyle(color: emotions[top], fontWeight: FontWeight.w800),
+            style: TextStyle(color: emotionTone(top).ink(context.p.dark), fontWeight: FontWeight.w800),
           ),
           TextSpan(text: ' of ${sumOf(e)} voices'),
         ],
@@ -1066,14 +1112,14 @@ class _TrendSheet extends StatelessWidget {
         children: [
           Text(
             'THE TOPIC',
-            style: mono(9.5, w: FontWeight.w700, c: p.acc),
+            style: mono(Fs.meta, w: FontWeight.w700, c: p.acc),
           ),
           const SizedBox(height: 4),
           Text(
             s.title,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
-            style: display(17, w: FontWeight.w800, h: 1.2),
+            style: display(Fs.title, w: FontWeight.w800, h: 1.2),
           ),
           if (s.summary.isNotEmpty) ...[
             const SizedBox(height: 4),
@@ -1081,10 +1127,21 @@ class _TrendSheet extends StatelessWidget {
               s.summary,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: body(12, c: p.muted, h: 1.4),
+              style: body(Fs.meta, c: p.muted, h: 1.4),
             ),
           ],
           k('How people feel', EmoBar(e), feel(e)),
+          if (L.isEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              app.trendingErrors.contains(s.id)
+                  ? 'Trending activity unavailable.'
+                  : !app.trendingData.containsKey(s.id)
+                  ? 'Loading trending activity…'
+                  : 'No trending claims yet.',
+              style: body(Fs.meta, c: p.muted),
+            ),
+          ],
           k(
             'Which side the claims take',
             ShareBar([(Side.against.color, sc.against), (Side.support.color, sc.support)]),
@@ -1092,8 +1149,8 @@ class _TrendSheet extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'People are mostly ${topEmo(e).toLowerCase()}, and most claims push ${sc.against >= sc.support ? 'against' : 'in support of'} it.',
-            style: body(12.5, w: FontWeight.w700, h: 1.35),
+            sumOf(e) == 0 ? 'No voices yet. Add your voice on a claim.' : 'Voices are mostly ${topEmo(e).toLowerCase()}.',
+            style: body(Fs.body, w: FontWeight.w700, h: 1.35),
           ),
         ],
       );
@@ -1106,7 +1163,7 @@ class _TrendSheet extends StatelessWidget {
         children: [
           Text(
             '#$i TRENDING${n.rising ? ' · ▲ RISING' : ''}',
-            style: mono(9.5, w: FontWeight.w700, c: p.acc),
+            style: mono(Fs.meta, w: FontWeight.w700, c: p.acc),
           ),
           const SizedBox(height: 4),
           Row(
@@ -1118,13 +1175,13 @@ class _TrendSheet extends StatelessWidget {
                   n.outlet,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: body(11.5, w: FontWeight.w700, c: p.muted),
+                  style: body(Fs.meta, w: FontWeight.w700, c: p.muted),
                 ),
               ),
-              Text(' · ', style: body(11.5, c: p.muted)),
+              Text(' · ', style: body(Fs.meta, c: p.muted)),
               SideTag(
                 n.side,
-                style: body(11.5, w: FontWeight.w800, c: n.side.color),
+                style: body(Fs.meta, w: FontWeight.w800, c: n.side.tone.ink(p.dark)),
               ),
             ],
           ),
@@ -1133,7 +1190,7 @@ class _TrendSheet extends StatelessWidget {
             n.title,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
-            style: display(16, w: FontWeight.w800, h: 1.2),
+            style: display(Fs.title, w: FontWeight.w800, h: 1.2),
           ),
           const SizedBox(height: 6),
           Wrap(
@@ -1151,10 +1208,9 @@ class _TrendSheet extends StatelessWidget {
                       TextSpan(text: ' $l'),
                     ],
                   ),
-                  style: body(12),
+                  style: body(Fs.meta),
                 ),
-              Text('in the last hour', style: body(10.5, c: p.muted)),
-              const SampleTag(),
+              Text('in the last hour', style: body(Fs.meta, c: p.muted)),
             ],
           ),
           if (tm != null)
@@ -1174,8 +1230,8 @@ class _TrendSheet extends StatelessWidget {
           k('How people feel', EmoBar(e), feel(e)),
           const SizedBox(height: 8),
           Text(
-            '${tm == null ? 'No votes yet' : 'Most voters mark it ${tm.word.toLowerCase()}'}, and the voices sound mostly ${topEmo(e).toLowerCase()}.',
-            style: body(12.5, w: FontWeight.w700, h: 1.35),
+            '${tm == null ? 'No votes yet' : 'Most voters mark it ${tm.word.toLowerCase()}'}. ${sumOf(e) == 0 ? 'No voices yet.' : 'Voices are mostly ${topEmo(e).toLowerCase()}.'}',
+            style: body(Fs.body, w: FontWeight.w700, h: 1.35),
           ),
           const SizedBox(height: 10),
           Align(
