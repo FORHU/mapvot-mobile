@@ -108,8 +108,10 @@ void main() {
     final app = AppState.test(
       api: Api(
         client: MockClient(
-          (request) async =>
-              http.Response(jsonEncode(request.url.path.endsWith('/cycles') ? {'clusterId': 'story', 'cycles': []} : {'countryCode': 'PH', 'issues': []}), 200),
+          (request) async => http.Response(
+            jsonEncode(request.url.path.endsWith('/cycles') ? {'clusterId': 'story', 'cycles': []} : {'countryCode': 'PH', 'issues': []}),
+            200,
+          ),
         ),
       ),
     )..debugSeed([_story], null);
@@ -174,7 +176,14 @@ void main() {
       ),
     )..debugSeed([_story], null);
     addTearDown(app.dispose);
-    app.headlineMetrics['story'] = HeadlineMetrics(feelings: {}, claims: SideCount(0, 1), parts: [], participants: 0, unknown: 0, links: [_link('claim')]);
+    app.headlineMetrics['story'] = HeadlineMetrics(
+      feelings: {},
+      claims: SideCount(0, 1),
+      parts: [],
+      participants: 0,
+      unknown: 0,
+      links: [_link('claim')],
+    );
     await app.loadTrending('story');
     expect(trendList(app.tree('story')!).single.hot, 5);
     failed = true;
@@ -206,7 +215,15 @@ void main() {
     final app = AppState.test();
     addTearDown(app.dispose);
     await app.play(
-      LinkVoice(id: 'silent', storyId: 'story', linkId: 'claim', cc: 'PH', emo: 'Happy', dur: 10, exp: DateTime.now().add(const Duration(minutes: 30))),
+      LinkVoice(
+        id: 'silent',
+        storyId: 'story',
+        linkId: 'claim',
+        cc: 'PH',
+        emo: 'Happy',
+        dur: 10,
+        exp: DateTime.now().add(const Duration(minutes: 30)),
+      ),
     );
     expect(app.playing, isNull);
   });

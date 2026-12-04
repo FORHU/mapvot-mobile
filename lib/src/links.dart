@@ -67,6 +67,9 @@ String markKey(Mark mark) => switch (mark) {
   _ => mark.name,
 };
 
+/// The mark mapvot-api calls [key], or null.
+Mark? markFromKey(Object? key) => key is String ? Mark.values.where((m) => markKey(m) == key).firstOrNull : null;
+
 Map<Mark, int> savedMarks(Map<String, dynamic> json) => {for (final mark in Mark.values) mark: (json[markKey(mark)] as num? ?? 0).toInt()};
 
 Map<String, int> savedFeelings(Map<String, dynamic> json) => {for (final e in emotions.keys) e: (json[e] as num? ?? 0).toInt()};
@@ -408,8 +411,9 @@ Activity hourOf(LinkNode root) {
 
 /* ---------------- building the tree ---------------- */
 
-/// The headline's mind map: real articles as Support claims, then the reader's own claims,
-/// marks, reports and +1s from [store].
+/// The headline's mind map. With [links] from mapvot-api: the saved claims, with this reader's
+/// own adds, marks and reports as the API recorded them. Without (not loaded yet, or offline):
+/// the headline's articles as Support claims, plus what [store] holds on this phone.
 LinkNode buildTree(Story s, LinkStore store, {List<Map<String, dynamic>>? links}) {
   final root = LinkNode.root(s);
   if (links != null) {
@@ -420,6 +424,13 @@ LinkNode buildTree(Story s, LinkStore store, {List<Map<String, dynamic>>? links}
         final parent = row['parentId'] == null ? root : root.find(row['parentId'] as String);
         if (parent == null) return false;
         final url = row['url'] as String;
+        final me = row['mine'] is Map ? row['mine'] as Map : const {};
+        final my = markFromKey(me['mark']);
+        final reported = me['reported'] == true;
+        // Saved counts include this reader; [LinkNode.my] and [LinkNode.myRep] add them back.
+        final marks = savedMarks(row['marks'] as Map<String, dynamic>);
+        if (my != null && marks[my]! > 0) marks[my] = marks[my]! - 1;
+        final reports = (row['reports'] as num).toInt();
         final node =
             LinkNode(
                 id: row['id'] as String,
@@ -431,12 +442,15 @@ LinkNode buildTree(Story s, LinkStore store, {List<Map<String, dynamic>>? links}
                 title: row['title'] as String? ?? hostOf(url),
                 url: url,
                 from: '',
-                base: savedMarks(row['marks'] as Map<String, dynamic>),
+                base: marks,
                 byBase: (row['adds'] as num).toInt(),
+                mine: me['added'] == true,
                 persisted: true,
               )
+              ..my = my
+              ..myRep = reported
               ..emoBase = savedFeelings(row['feelings'] as Map<String, dynamic>)
-              ..repBase = (row['reports'] as num).toInt();
+              ..repBase = reported && reports > 0 ? reports - 1 : reports;
         parent.kids.add(node);
         return true;
       });
@@ -483,6 +497,7 @@ LinkNode buildTree(Story s, LinkStore store, {List<Map<String, dynamic>>? links}
     );
   }
   for (final n in root.all) {
+    if (n.persisted) continue;
     n.my = store.votes[n.id];
     n.plus = store.plus[n.id] ?? 0;
     n.myRep = store.reps.contains(n.id);
@@ -490,16 +505,32 @@ LinkNode buildTree(Story s, LinkStore store, {List<Map<String, dynamic>>? links}
   return root;
 }
 
-/* ---------------- what this reader did, kept on the phone ---------------- */
+/* ---------- what this reader did before the headline's claims loaded (not saved) ---------- */
 
 class AddedLink {
-  AddedLink({required this.id, required this.story, required this.parent, required this.side, required this.url, required this.from, required this.at});
+  AddedLink({
+    required this.id,
+    required this.story,
+    required this.parent,
+    required this.side,
+    required this.url,
+    required this.from,
+    required this.at,
+  });
 
   final String id, story, parent, url, from;
   final Side side;
   final DateTime at;
 
-  Map<String, Object> toJson() => {'id': id, 'story': story, 'parent': parent, 'side': side.name, 'url': url, 'from': from, 'at': at.millisecondsSinceEpoch};
+  Map<String, Object> toJson() => {
+    'id': id,
+    'story': story,
+    'parent': parent,
+    'side': side.name,
+    'url': url,
+    'from': from,
+    'at': at.millisecondsSinceEpoch,
+  };
 
   static AddedLink? fromJson(Object? j) {
     if (j is! Map) return null;

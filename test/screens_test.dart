@@ -50,7 +50,14 @@ Map<String, dynamic> _cluster(int i, {required String title, required String cit
 
 List<Story> _stories() => [
   Story.fromCluster(
-    _cluster(0, title: 'Lawmakers clash over a very long and complicated budget bill late into the night', city: 'Manila', cc: 'PH', sent: -0.62, articles: 8),
+    _cluster(
+      0,
+      title: 'Lawmakers clash over a very long and complicated budget bill late into the night',
+      city: 'Manila',
+      cc: 'PH',
+      sent: -0.62,
+      articles: 8,
+    ),
   ),
   Story.fromCluster(_cluster(1, title: 'Rate cut lifts markets', city: 'Manila', cc: 'PH', sent: 0.41)),
   Story.fromCluster(_cluster(2, title: 'Floods displace thousands across the northern provinces', city: 'Jakarta', cc: 'ID', sent: -0.3)),

@@ -193,7 +193,8 @@ class WhoJoined extends StatelessWidget {
     String pc(double v) => v < 0.01 ? '<1%' : '${(v * 100).round()}%';
     final seg = [for (var i = 0; i < top.length; i++) (_partCol[i], (top[i].$2 * 1000).round()), if (rest > 0) (_partCol[3], (rest * 1000).round())];
     return Semantics(
-      label: 'Who joined: ${[for (final x in top) '${countryName(x.$1)} ${pc(x.$2)}'].join(', ')}${unknown > 0 ? '. Country not shared: $unknown' : ''}',
+      label:
+          'Who joined: ${[for (final x in top) '${countryName(x.$1)} ${pc(x.$2)}'].join(', ')}${unknown > 0 ? '. Country not shared: $unknown' : ''}',
       child: ExcludeSemantics(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -282,7 +283,11 @@ class ClaimThumb extends StatelessWidget {
     final hue = n.side == Side.support ? 200 + r() * 60 : (r() * 40 + (r() < 0.5 ? 0 : 330)) % 360;
     final h2 = (hue + 30 + r() * 40) % 360;
     final bg = BoxDecoration(
-      gradient: RadialGradient(center: Alignment(r() * 2 - 1, -1), radius: 1.2, colors: [HSLColor.fromAHSL(0.9, hue, 0.7, 0.52).toColor(), Colors.transparent]),
+      gradient: RadialGradient(
+        center: Alignment(r() * 2 - 1, -1),
+        radius: 1.2,
+        colors: [HSLColor.fromAHSL(0.9, hue, 0.7, 0.52).toColor(), Colors.transparent],
+      ),
     );
     final base = BoxDecoration(
       gradient: LinearGradient(
@@ -318,7 +323,8 @@ class ClaimThumb extends StatelessWidget {
                 n.thumbText.toUpperCase(),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: display(big ? Fs.title : Fs.meta,
+                style: display(
+                  big ? Fs.title : Fs.meta,
                   w: FontWeight.w800,
                   c: onFillLight,
                   h: 1.05,
@@ -870,6 +876,83 @@ class _VoteTab extends StatelessWidget {
         row(false),
         const SizedBox(height: 4),
         unrel(),
+        if (app.lieAsk == n.id) ...[const SizedBox(height: 8), _LieSource(n: n)],
+      ],
+    );
+  }
+}
+
+/// A Lie mark is saved with the source that shows the claim is false.
+class _LieSource extends StatefulWidget {
+  const _LieSource({required this.n});
+  final LinkNode n;
+
+  @override
+  State<_LieSource> createState() => _LieSourceState();
+}
+
+class _LieSourceState extends State<_LieSource> {
+  final _url = TextEditingController();
+
+  @override
+  void dispose() {
+    _url.dispose();
+    super.dispose();
+  }
+
+  void _go(AppState app) {
+    final url = cleanUrl(_url.text);
+    if (url == null) {
+      app.toast("That doesn't look like a link. Paste a full web address.", Ic.alert);
+      return;
+    }
+    app.vote(widget.n.id, Mark.lie, lieUrl: url);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final p = context.p;
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(22),
+      borderSide: BorderSide(color: p.line),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Which source shows it is a lie?', style: body(Fs.body, w: FontWeight.w700)),
+        const SizedBox(height: 6),
+        TextField(
+          key: const ValueKey('lie-source'),
+          controller: _url,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.go,
+          onSubmitted: (_) => _go(app),
+          onChanged: (_) => setState(() {}),
+          style: body(Fs.body),
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: 'Paste the link',
+            hintStyle: body(Fs.body, c: p.muted),
+            filled: true,
+            fillColor: p.soft,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            border: border,
+            enabledBorder: border,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Flexible(
+              child: Btn('Cancel', onTap: app.lieCancel, kind: BtnKind.ghost, height: 36),
+            ),
+            const SizedBox(width: 8),
+            Flexible(child: Btn('Mark as Lie', onTap: _url.text.trim().isEmpty ? null : () => _go(app), height: 36)),
+          ],
+        ),
       ],
     );
   }
@@ -1049,7 +1132,10 @@ class _VoicesTab extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 6),
                 child: VoiceRow(c: c),
               ),
-        Text('$live live · ${sumOf(e)} recorded. Voices delete after 30 min; their feeling and mark stay counted.', style: body(Fs.meta, c: p.muted, h: 1.35)),
+        Text(
+          '$live live · ${sumOf(e)} recorded. Voices delete after 30 min; their feeling and mark stay counted.',
+          style: body(Fs.meta, c: p.muted, h: 1.35),
+        ),
       ],
     );
   }

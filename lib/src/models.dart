@@ -6,7 +6,14 @@ import 'dart:ui' show Color;
 const categories = ['Political', 'Economic', 'Social'];
 
 class Article {
-  Article({required this.id, required this.title, required this.publisher, required this.sourceUrl, required this.publishedAt, required this.initialSentiment});
+  Article({
+    required this.id,
+    required this.title,
+    required this.publisher,
+    required this.sourceUrl,
+    required this.publishedAt,
+    required this.initialSentiment,
+  });
 
   final String id;
   final String title;

@@ -547,7 +547,9 @@ class _Month extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  L.isEmpty ? 'No headlines recorded in the last 30 days.' : 'Recorded activity from the last 30 days. Tap a live headline for its history.',
+                  L.isEmpty
+                      ? 'No headlines recorded in the last 30 days.'
+                      : 'Recorded activity from the last 30 days. Tap a live headline for its history.',
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: body(Fs.meta, c: p.muted, h: 1.35),

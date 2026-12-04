@@ -93,7 +93,12 @@ class _MainScreenState extends State<MainScreen> {
             bottom: mq.padding.bottom + 16,
             child: Column(
               children: [
-                IconBtn(app.zout ? Ic.expand : Ic.globe, onTap: app.toggleZout, label: app.zout ? 'Zoom back in' : 'Zoom out to the whole globe', glass: true),
+                IconBtn(
+                  app.zout ? Ic.expand : Ic.globe,
+                  onTap: app.toggleZout,
+                  label: app.zout ? 'Zoom back in' : 'Zoom out to the whole globe',
+                  glass: true,
+                ),
                 const SizedBox(height: 10),
                 IconBtn(Ic.home, onTap: app.goHome, label: 'Fly to ${app.nameOf(app.home)}', glass: true),
               ],
@@ -486,7 +491,9 @@ class _CountryTop extends StatelessWidget {
     return _State(
       icon: Ic.pin,
       title: 'No issues in ${app.nameOf(app.cc)} yet today',
-      text: near.isEmpty ? 'Headlines appear here as soon as outlets report a story.' : 'Headlines appear here as soon as outlets report a story. Nearby:',
+      text: near.isEmpty
+          ? 'Headlines appear here as soon as outlets report a story.'
+          : 'Headlines appear here as soon as outlets report a story. Nearby:',
       child: Wrap(
         spacing: 6,
         runSpacing: 6,
@@ -833,7 +840,10 @@ class _StatusFilter extends StatelessWidget {
                   child: Container(
                     height: 34,
                     margin: const EdgeInsets.symmetric(horizontal: 1),
-                    decoration: BoxDecoration(color: app.hidden.contains(m) ? null : m.color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
+                    decoration: BoxDecoration(
+                      color: app.hidden.contains(m) ? null : m.color.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                     child: ExcludeSemantics(
                       child: Opacity(
                         opacity: app.hidden.contains(m) ? 0.45 : 1,
@@ -846,7 +856,8 @@ class _StatusFilter extends StatelessWidget {
                                 m.short,
                                 maxLines: 1,
                                 overflow: TextOverflow.clip,
-                                style: body(Fs.meta,
+                                style: body(
+                                  Fs.meta,
                                   w: FontWeight.w800,
                                   c: app.hidden.contains(m) ? p.muted : m.tone.ink(p.dark),
                                 ).copyWith(decoration: app.hidden.contains(m) ? TextDecoration.lineThrough : null),

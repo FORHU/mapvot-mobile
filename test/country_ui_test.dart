@@ -185,7 +185,13 @@ void main() {
       expect(find.text('No claims yet'), findsOneWidget);
       expect(find.text('No participants yet'), findsOneWidget);
       await _snapshot(tester, 'headline-${dark ? 'dark' : 'light'}-empty');
-      app.headlineMetrics[story.id] = HeadlineMetrics(feelings: {'Hopeful': 1}, claims: SideCount(1, 0), parts: [('GB', 1.0)], participants: 1, unknown: 0);
+      app.headlineMetrics[story.id] = HeadlineMetrics(
+        feelings: {'Hopeful': 1},
+        claims: SideCount(1, 0),
+        parts: [('GB', 1.0)],
+        participants: 1,
+        unknown: 0,
+      );
       await _render(tester, app, dark: dark, scale: 2, content: card());
       expect(find.textContaining('United Kingdom 100%', findRichText: true), findsWidgets);
       expect(tester.takeException(), isNull);
