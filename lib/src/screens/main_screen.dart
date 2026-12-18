@@ -297,20 +297,19 @@ class _CcTag extends StatelessWidget {
   final String cc;
   final double d;
 
+  /// v4: the country's round flag, as on the globe.
   @override
-  Widget build(BuildContext context) {
-    final p = context.p;
-    return Container(
-      width: d,
-      height: d,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: p.fg, shape: BoxShape.circle),
-      child: Text(
-        cc,
-        style: mono(d * 0.32, w: FontWeight.w700, c: p.bgSolid, ls: 0),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      border: Border.all(color: Colors.white, width: 2),
+      boxShadow: const [BoxShadow(color: Color(0x401D3557), blurRadius: 6, offset: Offset(0, 2))],
+    ),
+    child: Semantics(
+      label: cc,
+      child: RoundFlag(cc, size: d - 4),
+    ),
+  );
 }
 
 class _CountryTop extends StatelessWidget {

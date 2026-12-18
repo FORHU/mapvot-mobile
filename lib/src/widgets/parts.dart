@@ -239,3 +239,40 @@ class ToastView extends StatelessWidget {
     ),
   );
 }
+
+/// A country's flag emoji from its two-letter code (regional indicator letters).
+String flagEmoji(String cc) {
+  final c = cc.toUpperCase();
+  if (!RegExp(r'^[A-Z]{2}$').hasMatch(c)) return '';
+  return String.fromCharCodes([0x1F1E6 + c.codeUnitAt(0) - 65, 0x1F1E6 + c.codeUnitAt(1) - 65]);
+}
+
+/// v4: a country as a round flag (on the globe and in the top bar): its emoji flag cropped
+/// to a circle, on off-white in case the font has no glyph for it.
+class RoundFlag extends StatelessWidget {
+  const RoundFlag(this.cc, {super.key, required this.size});
+  final String cc;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ClipOval(
+    child: SizedBox(
+      width: size,
+      height: size,
+      child: ColoredBox(
+        color: offWhite,
+        child: OverflowBox(
+          maxWidth: size * 3,
+          maxHeight: size * 3,
+          child: Center(
+            child: Text(
+              flagEmoji(cc),
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(fontSize: size * 1.3, height: 1),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}

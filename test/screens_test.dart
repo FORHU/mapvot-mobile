@@ -3,6 +3,8 @@
 // placeholder (no MAPBOX_TOKEN in tests), so Mapbox and the cards pinned to it aren't
 // exercised here; the link logic behind them is covered by the unit tests below.
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mapvot/src/app_state.dart';
@@ -165,6 +167,29 @@ void main() {
         await _drain(tester);
       });
 
+      testWidgets('v4 back a level: claim, then headline, then country ($tag)', (tester) async {
+        final app = await _pump(tester, dark: dark, size: size);
+        final s = app.stories.first;
+        app.openStory(s.id);
+        await _ok(tester, 'open headline');
+        final first = app.root!.kids.first;
+        app.tapLink(first.id);
+        await _ok(tester, 'open claim');
+        expect(find.byKey(const ValueKey('lens-back')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('lens-back')));
+        await _ok(tester, 'back: close the card');
+        expect(app.lsel, isNull);
+        expect(app.nsel, first.id);
+        app.back();
+        await _ok(tester, 'back: up to the headline');
+        expect(app.nsel, isNull);
+        app.back();
+        await _ok(tester, 'back: to the country');
+        expect(app.open, isFalse);
+        expect(app.cc, s.cc);
+        await _drain(tester);
+      });
+
       testWidgets('mind map: headline card, claim card, vote, voices, record, report, claim ($tag)', (tester) async {
         final app = await _pump(tester, dark: dark, size: size);
         final s = app.stories.first;
@@ -203,6 +228,16 @@ void main() {
         expect(app.lsel, first.id);
         expect(find.textContaining('Vote ·'), findsOneWidget);
         expect(find.text('ARTICLE'), findsOneWidget);
+        // v4: claims open folded; tap a panel to expand it, tap it again to fold
+        expect(app.otab, isNull);
+        expect(find.byKey(const ValueKey('vote-lie')), findsNothing);
+        app.setOtab(ClaimTab.vote);
+        await _ok(tester, 'expand vote');
+        expect(app.otab, ClaimTab.vote);
+        app.setOtab(ClaimTab.vote);
+        expect(app.otab, isNull);
+        app.setOtab(ClaimTab.vote);
+        await _ok(tester, 'expand vote again');
         final before = first.votes(Mark.lie);
         final lie = find.byKey(const ValueKey('vote-lie'));
         await tester.ensureVisible(lie);
@@ -388,18 +423,18 @@ void main() {
       expect(LinkStore.decode(store.encode(), _now.add(const Duration(days: 3))).added, isEmpty);
     });
 
-    test('pages: 3 per side, the reader\'s own first', () {
+    test('pages: 2 per side (v4 ring), the reader\'s own first', () {
       final s = _stories().first;
       final store = LinkStore()
         ..added.add(AddedLink(id: 'mine', story: s.id, parent: s.id, side: Side.support, url: 'https://m.org', from: 'PH', at: _now));
       final root = buildTree(s, store);
-      expect(pagesOf(root), 3); // 9 support links
+      expect(pagesOf(root), 5); // 9 support links
       final p0 = sidePage(root, Side.support, 0);
       expect(p0.items.first.id, 'mine');
-      expect(p0.items, hasLength(3));
-      expect(sidePage(root, Side.support, 2).items, hasLength(3));
+      expect(p0.items, hasLength(2));
+      expect(sidePage(root, Side.support, 4).items, hasLength(1));
       expect(sidePage(root, Side.against, 0).items, isEmpty);
-      expect(sidePage(root, Side.support, 9).page, 2);
+      expect(sidePage(root, Side.support, 9).page, 4);
     });
 
     test('geo: against to the west, support to the east, deeper is smaller', () {
@@ -416,10 +451,18 @@ void main() {
       expect(g.items.where((i) => i.kind == GeoKind.pager), hasLength(1));
       expect(g.zoom, refZoom);
 
+      // two cards per side, one above and one below the headline's middle
+      final sup = cards.where((c) => c.side == Side.support).toList();
+      expect(sup, hasLength(2));
+      expect(sup[0].y < g.items.first.y && sup[1].y > g.items.first.y, isTrue);
+
       final first = sidePage(root, Side.support, 0).items.first;
       final g2 = buildGeo(s, root, first, const {}, (_) => 2);
       expect(g2.focusItem.n, first);
-      expect(g2.zoom, refZoom + 1);
+      // v4: each level deeper is 75% the size; opening a link zooms in by 1/0.75
+      expect(g2.zoom, closeTo(refZoom + math.log(4 / 3) / math.ln2, 1e-9));
+      final deeper = g2.items.where((i) => i.kind == GeoKind.card && i.parent == g2.focusItem);
+      expect(deeper.every((i) => i.u == g2.focusItem.u * sub), isTrue);
       expect(g2.items.where((i) => i.kind == GeoKind.voices), hasLength(1));
       expect(g2.items.where((i) => i.kind == GeoKind.empty), hasLength(2)); // no links of its own yet
     });

@@ -1,14 +1,18 @@
-// The Mapbox satellite globe and everything pinned to it:
-// - one pin per country with news; crowded neighbours merge into a numbered bubble
+// The Mapbox globe and everything pinned to it (MapVot v4):
+// - satellite for the world view; two-tone (navy sea, pale-blue land, light relief) once a
+//   country or headline is picked
+// - one round flag per country with news; close neighbours merge into a numbered bubble that
+//   zooms in just enough to split them
 // - a news card on every country in view, cycling through its issues every 4 seconds
-// - the chosen country's headlines popped out around its pin
-// - an open headline's mind map: claims shown as link previews, placed on the map around
-//   the city; they grow and shrink with the map and turn into coloured dots when zoomed out
+// - the chosen country's headlines popped out around its flag
+// - an open headline's mind map: claims in a ring (2 Against left, 2 Support right) around
+//   the city; cards grow and shrink with the map (up to 1.5×) and turn into dots when zoomed
+//   out; an open card blurs and pushes back everything else
 // - on the History page, each country's glow blending its votes, claims or feelings.
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show PictureRecorder;
+import 'dart:ui' show ImageFilter, PictureRecorder;
 
 import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Visibility, Size;
@@ -32,6 +36,16 @@ const _nightTiles =
     'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png';
 const _nightSrc = 'night';
 const _lNight = 'night-lights';
+
+// v4 two-tone globe: once a country or headline is picked, the satellite globe fades to navy
+// sea and pale-blue land with light relief, so the cards stand out.
+const _ttWorld = 'tt-world', _ttLand = 'tt-land', _ttDem = 'tt-dem';
+const _lSea = 'tt-sea', _lLand = 'tt-land-fill', _lRelief = 'tt-relief';
+const _ttWorldJson =
+    '{"type":"FeatureCollection","features":['
+    '{"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[-180,-85],[0,-85],[0,85],[-180,85],[-180,-85]]]}},'
+    '{"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[0,-85],[180,-85],[180,85],[0,85],[0,-85]]]}}]}';
+const _reliefOn = 0.35;
 
 /// Mapbox globe diameter is worldSize / π, with worldSize = 512 · 2^zoom.
 double _zoomForDiameter(double px) => math.log(px * math.pi / 512) / math.ln2;
@@ -166,14 +180,18 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
     });
   }
 
-  /// A tap on the map itself. Waits briefly so a double-tap (which zooms in) isn't also a tap.
+  /// A tap on the map itself. Waits briefly so a double-tap isn't also a tap. On the world and
+  /// country views a double-tap zooms in; inside a headline it goes back a level (v4).
   void _onTap(MapContentGestureContext c) {
     _interacted = true;
     final now = DateTime.now();
     final double = _lastTap != null && now.difference(_lastTap!).inMilliseconds < 320;
-    _lastTap = now;
+    _lastTap = double ? null : now;
     _tapT?.cancel();
-    if (double) return;
+    if (double) {
+      if (_app.open) _app.back();
+      return;
+    }
     final p = c.point.coordinates;
     _tapT = Timer(const Duration(milliseconds: 320), () => _app.tapGlobe(p.lat.toDouble(), p.lng.toDouble()));
   }
@@ -201,6 +219,35 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
       '"paint":{"raster-emissive-strength":1,"raster-fade-duration":200}}',
       null,
     );
+    final tt = _twoTone;
+    try {
+      await map.addSource(GeoJsonSource(id: _ttWorld, data: _ttWorldJson));
+      await map.addSource(VectorSource(id: _ttLand, url: 'mapbox://mapbox.country-boundaries-v1'));
+      await map.addSource(RasterDemSource(id: _ttDem, url: 'mapbox://mapbox.mapbox-terrain-dem-v1', tileSize: 512, maxzoom: 14));
+      const fade = '{"duration":900,"delay":0}';
+      await map.addStyleLayer(
+        '{"id":"$_lSea","type":"fill","source":"$_ttWorld","slot":"top",'
+        '"paint":{"fill-color":"#1D3557","fill-opacity":${tt ? 1 : 0},"fill-opacity-transition":$fade,"fill-emissive-strength":1,"fill-antialias":false}}',
+        null,
+      );
+      // one shape per country; disputed areas are drawn once, from the "all"/US worldview
+      await map.addStyleLayer(
+        '{"id":"$_lLand","type":"fill","source":"$_ttLand","source-layer":"country_boundaries","slot":"top",'
+        '"filter":["any",["==",["get","worldview"],"all"],["in","US",["get","worldview"]]],'
+        '"paint":{"fill-color":"#CFE7E8","fill-opacity":${tt ? 1 : 0},"fill-opacity-transition":$fade,"fill-emissive-strength":1}}',
+        null,
+      );
+      await map.addStyleLayer(
+        '{"id":"$_lRelief","type":"hillshade","source":"$_ttDem","slot":"top",'
+        '"paint":{"hillshade-exaggeration":${tt ? _reliefOn : 0},"hillshade-exaggeration-transition":$fade,'
+        '"hillshade-shadow-color":"rgba(29,53,87,0.45)","hillshade-highlight-color":"rgba(255,255,255,0.35)",'
+        '"hillshade-accent-color":"rgba(29,53,87,0.2)","hillshade-emissive-strength":1}}',
+        null,
+      );
+      _sTwo = tt;
+    } catch (_) {
+      // Without the Mapbox tilesets the satellite globe stays as it is.
+    }
     _sDark = dark;
     _ready = true;
     _app.globe = this;
@@ -208,10 +255,30 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
     _schedule();
   }
 
+  /// Two-tone once a country or headline is picked; the satellite globe for the world view.
+  bool get _twoTone => !_app.welcome && !_app.zout;
+  bool? _sTwo;
+  bool? _sDbl;
+
   Future<void> _syncStyle() async {
     final map = _map;
     if (!_ready || map == null || !mounted) return;
     final dark = context.p.dark;
+    // Inside a headline a double-tap goes back a level, so the map mustn't zoom on it too.
+    final dbl = !_app.open;
+    if (dbl != _sDbl) {
+      _sDbl = dbl;
+      unawaited(map.gestures.updateSettings(GesturesSettings(doubleTapToZoomInEnabled: dbl)));
+    }
+    final tt = _twoTone;
+    if (_sTwo != null && tt != _sTwo) {
+      _sTwo = tt;
+      try {
+        await map.setStyleLayerProperty(_lSea, 'fill-opacity', tt ? 1 : 0);
+        await map.setStyleLayerProperty(_lLand, 'fill-opacity', tt ? 1 : 0);
+        await map.setStyleLayerProperty(_lRelief, 'hillshade-exaggeration', tt ? _reliefOn : 0);
+      } catch (_) {}
+    }
     if (dark == _sDark) return;
     _sDark = dark;
     await map.setStyleLayerProperty(_lNight, 'visibility', dark ? 'visible' : 'none');
@@ -407,15 +474,15 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
     for (final (at, m) in groups) {
       if (m.length == 1) {
         final c = m.first.$1;
-        final lead = app.ofCountry(c).first;
-        final size = 11 + 7 * (m.first.$3 - lo) / ((hi - lo) == 0 ? 1 : hi - lo);
+        // v4: every country is a round flag, a touch bigger the busier it is
+        final size = 18 + 4 * (m.first.$3 - lo) / ((hi - lo) == 0 ? 1 : hi - lo);
         marks.add((
           c == sel ? 300 : 200,
           _at(
             at,
             _Pin(
-              color: sentColor(lead.sent),
-              size: c == sel ? 20 : size,
+              cc: c,
+              size: c == sel ? 28 : size,
               selected: c == sel,
               label: '${app.nameOf(c)}: ${app.ofCountry(c).length} issues. Show them',
               onTap: () => app.pickCountry(c),
@@ -425,24 +492,40 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
         singles.add((c, at));
       } else {
         var la = 0.0, ln = 0.0;
-        for (final x in m) {
-          final (a, b) = app.centreOf(x.$1);
+        // the closest two members: zoom in just enough to pull them apart
+        var near = _groupPx;
+        for (var i = 0; i < m.length; i++) {
+          final (a, b) = app.centreOf(m[i].$1);
           la += a;
           ln += b;
+          for (var j = i + 1; j < m.length; j++) {
+            near = math.min(near, (m[i].$2 - m[j].$2).distance);
+          }
         }
+        final by = (math.log(_groupPx * 1.3 / math.max(near, 2)) / math.ln2).clamp(0.5, 4.0);
         marks.add((
           250,
           _at(
             at,
             _Cluster(
               n: m.length,
-              color: sentColor(app.ofCountry(m.first.$1).first.sent),
               label: '${m.length} countries here: ${m.map((x) => app.nameOf(x.$1)).join(', ')}. Zoom in',
-              onTap: () => app.zoomCluster(la / m.length, ln / m.length),
+              onTap: () => app.zoomCluster(la / m.length, ln / m.length, by),
             ),
           ),
         ));
       }
+    }
+
+    // v4: cards grow and shrink with the map (up to 1.5×) and give way to the flags when
+    // zoomed far out. Whole map: normal size at the default zoom, easing to 85% as you zoom in.
+    final world = app.zout || app.welcome;
+    final ref = world ? _baseZoom : _baseZoom + math.log(1.7) / math.ln2;
+    final zr = math.pow(2, _zoom - ref).toDouble();
+    final cz = world ? (zr <= 1 ? zr : math.max(0.85, 1 / math.sqrt(zr))) : math.min(1.5, zr);
+    if (cz < 0.45) {
+      _mode.clear();
+      return;
     }
 
     // The chosen country's headlines pop out around its pin.
@@ -450,17 +533,17 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
     final selAt = sel == null ? null : _px['cc:$sel'];
     if (sel != null && selAt != null && !app.picker && !app.loading && selAt.dy > top && selAt.dy < bottom) {
       final L = app.ofCountry(sel).take(4).toList();
+      final tw = _tcW * cz, th = _tcH * cz;
       for (var i = 0; i < L.length; i++) {
         final s = L[i];
         final right = i % 2 == 1, low = i >= 2, mid = L.length == 3 && i == 2;
-        var x = mid ? selAt.dx - _tcW / 2 : (right ? selAt.dx + 12 : selAt.dx - 12 - _tcW);
-        var y = low ? selAt.dy + (mid ? 26 : 18) : selAt.dy - 18 - _tcH;
-        x = x.clamp(14.0, math.max(14.0, w - 14 - _tcW));
-        y = y.clamp(top + 6, math.max(top + 6, bottom - 6 - _tcH));
-        final r = Rect.fromLTWH(x, y, _tcW, _tcH);
+        var x = mid ? selAt.dx - tw / 2 : (right ? selAt.dx + 16 * cz : selAt.dx - 16 * cz - tw);
+        var y = low ? selAt.dy + (mid ? 26 : 20) * cz : selAt.dy - 20 * cz - th;
+        // pinned to the map: when zoomed in they slide off the edges instead of piling up
+        y = y.clamp(top + 6, math.max(top + 6, bottom - 6 - th));
+        final r = Rect.fromLTWH(x, y, tw, th);
         placed.add(r);
-        final c = sentColor(s.sent);
-        lines.add(_Line.straight(selAt, Offset(selAt.dx.clamp(x + 10, x + _tcW - 10), selAt.dy.clamp(y, y + _tcH)), c, 1.4));
+        lines.add(_Line.straight(selAt, Offset(selAt.dx.clamp(x + 10, x + tw - 10), selAt.dy.clamp(y, y + th)), offWhite, 1.4));
         marks.add((
           320 + i,
           Positioned(
@@ -469,7 +552,11 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
             child: _PopIn(
               key: ValueKey('tc${s.id}'),
               delay: i * 60,
-              child: _HeadlineCard(s: s, onTap: () => app.openStory(s.id)),
+              child: Transform.scale(
+                scale: cz,
+                alignment: Alignment.topLeft,
+                child: _HeadlineCard(s: s, onTap: () => app.openStory(s.id)),
+              ),
             ),
           ),
         ));
@@ -490,11 +577,12 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
         final was = _mode[c];
         final tries = moving ? [?was] : (was == _cardSm ? [_cardSm, _cardFull] : [_cardFull, _cardSm]);
         for (final m in tries) {
-          final x0 = at.dx - 16;
+          final mw = m.width * cz, mh = m.height * cz;
+          final x0 = at.dx - 16 * cz;
           dx = 0;
-          if (x0 + m.width > w - 6) dx = w - 6 - (x0 + m.width);
+          if (x0 + mw > w - 6) dx = w - 6 - (x0 + mw);
           if (x0 + dx < 6) dx = 6 - x0;
-          final r = Rect.fromLTWH(x0 + dx, at.dy - 20 - m.height, m.width, m.height);
+          final r = Rect.fromLTWH(x0 + dx, at.dy - 20 * cz - mh, mw, mh);
           if (r.top < top + 4 || at.dy > bottom - 4) continue;
           if (!moving && placed.any((q) => q.inflate(6).overlaps(r))) continue;
           placed.add(r);
@@ -511,19 +599,23 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
       marks.add((
         100,
         Positioned(
-          left: at.dx - 16 + dx,
-          top: at.dy - 20 - mode.height,
+          left: at.dx - 16 * cz + dx,
+          top: at.dy - (20 + mode.height) * cz,
           child: Opacity(
             // Once a country is chosen, the others' cards step back.
             opacity: sel == null ? 1 : 0.4,
-            child: _CountryCard(
-              cc: c,
-              name: app.nameOf(c),
-              stories: L,
-              idx: idx,
-              full: mode == _cardFull,
-              stem: 16 - dx,
-              onTap: () => app.openStory(L[idx].id),
+            child: Transform.scale(
+              scale: cz,
+              alignment: Alignment.topLeft,
+              child: _CountryCard(
+                cc: c,
+                name: app.nameOf(c),
+                stories: L,
+                idx: idx,
+                full: mode == _cardFull,
+                stem: 16 - dx / cz,
+                onTap: () => app.openStory(L[idx].id),
+              ),
             ),
           ),
         ),
@@ -561,7 +653,7 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
     final city = _px['city'];
     final sc = sentColor(s.sent);
     if (city != null) {
-      marks.add((150, _at(city, _Pin(color: sc, size: 14, selected: true, label: s.city, onTap: null))));
+      marks.add((150, _at(city, _Pin(cc: s.cc, size: 22, selected: true, label: s.city, onTap: null))));
     }
     if (app.lens != Lens.map) {
       _setAnchor(null);
@@ -592,13 +684,15 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
     for (final it in g.items) {
       final p = _px['g:${it.key}'];
       if (p == null || p.dx < -260 || p.dx > w + 260 || p.dy < -260 || p.dy > h + 260) continue;
-      final k = math.min(1.3, it.u * kz);
+      final k = math.min(1.5, it.u * kz);
       at[it.key] = (p, k);
     }
     // stem from the city to the headline card
     final rp = at[g.items.first.key];
-    if (city != null && rp != null) lines.add(_Line.straight(city, rp.$1, sc, 1.6));
+    if (city != null && rp != null) lines.add(_Line.straight(city, rp.$1, offWhite, 1.6));
     Offset? anchor;
+    // v4 focus: an open card blurs and pushes back everything else on the map.
+    final back = open;
 
     for (final it in g.items) {
       final pk = at[it.key];
@@ -612,7 +706,13 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
         final a = at[it.parent!.key];
         if (a != null) {
           lines.add(
-            _Line.curve(a.$1, p, it.side!.color, 1.2 + math.min(1.4, math.log(n.weight + 1) / math.ln10 * 0.45), faded ? 0.15 : (on ? 0.95 : 0.35)),
+            _Line.curve(
+              a.$1,
+              p,
+              it.side!.color,
+              1.2 + math.min(1.4, math.log(n.weight + 1) / math.ln10 * 0.45),
+              faded || back ? 0.15 : (on ? 0.95 : 0.35),
+            ),
           );
         }
       }
@@ -645,6 +745,15 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
         GeoKind.pager => _Pager(page: it.page, pages: it.pages, onPrev: () => app.nextPage(n.id, -1), onNext: () => app.nextPage(n.id, 1)),
         GeoKind.voices => _Chip.voices(it.count, () => app.showVoices(n.id)),
       };
+      // Painted once and reused while the map moves; only its position changes.
+      Widget mark = RepaintBoundary(
+        child: dot ? child : Transform.scale(scale: back ? scale * 0.88 : scale, child: child),
+      );
+      if (back) {
+        mark = IgnorePointer(
+          child: ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 2.5, sigmaY: 2.5), child: mark),
+        );
+      }
       marks.add((
         z,
         Positioned(
@@ -653,13 +762,7 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
           top: p.dy,
           child: FractionalTranslation(
             translation: const Offset(-0.5, -0.5),
-            child: Opacity(
-              opacity: faded ? 0.22 : (on || dot ? 1 : 0.4),
-              // Painted once and reused while the map moves; only its position changes.
-              child: RepaintBoundary(
-                child: dot ? child : Transform.scale(scale: scale, child: child),
-              ),
-            ),
+            child: Opacity(opacity: faded ? 0.22 : (back ? 0.5 : (on || dot ? 1 : 0.4)), child: mark),
           ),
         ),
       ));
@@ -774,9 +877,10 @@ class _LinesPainter extends CustomPainter {
 
 /* ---------------- pins ---------------- */
 
+/// v4: every country is a round flag; the chosen one is bigger, with a navy ring.
 class _Pin extends StatelessWidget {
-  const _Pin({required this.color, required this.size, required this.selected, required this.label, required this.onTap});
-  final Color color;
+  const _Pin({required this.cc, required this.size, required this.selected, required this.label, required this.onTap});
+  final String cc;
   final double size;
   final bool selected;
   final String label;
@@ -792,33 +896,28 @@ class _Pin extends StatelessWidget {
       child: SizedBox(
         width: 44,
         height: 44,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-                border: Border.all(color: onFillLight.withValues(alpha: 0.9), width: 3),
-                boxShadow: [
-                  if (selected) BoxShadow(color: color, spreadRadius: 2),
-                  BoxShadow(color: color.withValues(alpha: 0.8), blurRadius: selected ? 24 : 16, spreadRadius: selected ? 6 : 2),
-                ],
-              ),
+        child: Center(
+          child: Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: selected ? 3 : 2.5),
+              boxShadow: [
+                if (selected) const BoxShadow(color: navy, spreadRadius: 5),
+                BoxShadow(color: const Color(0x66000000), blurRadius: selected ? 14 : 10, offset: Offset(0, selected ? 6 : 4)),
+              ],
             ),
-          ],
+            child: RoundFlag(cc, size: size),
+          ),
         ),
       ),
     ),
   );
 }
 
+/// Close neighbours merged into a numbered bubble; tapping it zooms in just enough to split them.
 class _Cluster extends StatelessWidget {
-  const _Cluster({required this.n, required this.color, required this.label, required this.onTap});
+  const _Cluster({required this.n, required this.label, required this.onTap});
   final int n;
-  final Color color;
   final String label;
   final VoidCallback onTap;
 
@@ -832,25 +931,22 @@ class _Cluster extends StatelessWidget {
       child: SizedBox(
         width: 48,
         height: 48,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Container(
-              width: 26,
-              height: 26,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-                border: Border.all(color: onFillLight.withValues(alpha: 0.9), width: 3),
-                boxShadow: [BoxShadow(color: color.withValues(alpha: 0.8), blurRadius: 22, spreadRadius: 4)],
-              ),
-              child: Text(
-                '$n',
-                style: mono(Fs.meta, w: FontWeight.w800, c: onFillDark, ls: 0),
-              ),
+        child: Center(
+          child: Container(
+            width: 26,
+            height: 26,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: offWhite,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 2.5),
+              boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 10, offset: Offset(0, 4))],
             ),
-          ],
+            child: Text(
+              '$n',
+              style: mono(Fs.meta, w: FontWeight.w800, c: navy, ls: 0),
+            ),
+          ),
         ),
       ),
     ),
@@ -899,7 +995,11 @@ class _CountryCard extends StatelessWidget {
                   width: 2,
                   height: 13,
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c, c.withValues(alpha: 0)]),
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [offWhite, offWhite.withValues(alpha: 0)],
+                    ),
                   ),
                 ),
               ),
@@ -909,12 +1009,12 @@ class _CountryCard extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(12),
-                  color: full ? null : const Color(0xE0080E14),
+                  color: full ? null : const Color(0xE6132640),
                   gradient: full
                       ? LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: [Color.lerp(c, onFillLight, 0.3)!, Color.lerp(c, const Color(0xFF0E1B26), 0.25)!],
+                          colors: [Color.lerp(c, onFillLight, 0.3)!, Color.lerp(c, const Color(0xFF1D3557), 0.25)!],
                         )
                       : null,
                   boxShadow: const [BoxShadow(color: Color(0x8C000000), blurRadius: 30, offset: Offset(0, 14), spreadRadius: -10)],
@@ -957,7 +1057,7 @@ class _CountryCard extends StatelessWidget {
               children: [
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(4)),
+                  decoration: BoxDecoration(color: const Color(0xCC1D3557), borderRadius: BorderRadius.circular(4)),
                   child: Text(
                     s.cat.toUpperCase(),
                     style: mono(Fs.meta, w: FontWeight.w700, c: onFillLight, ls: 0.1),
@@ -1065,7 +1165,7 @@ class _Thumb extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color.lerp(c, onFillLight, 0.3)!, Color.lerp(c, const Color(0xFF0E1B26), 0.3)!],
+          colors: [Color.lerp(c, onFillLight, 0.3)!, Color.lerp(c, const Color(0xFF1D3557), 0.3)!],
         ),
       ),
       child: s.imageUrl == null ? null : _Photo(s.imageUrl!),
@@ -1094,9 +1194,8 @@ class _HeadlineCard extends StatelessWidget {
             height: _tcH,
             padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
             decoration: BoxDecoration(
-              color: p.dark ? const Color(0xF00A1A28) : const Color(0xF5FFFFFF),
+              color: p.dark ? const Color(0xF0132640) : const Color(0xF5FFFFFF),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.withValues(alpha: 0.55), width: 1.5),
               boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 26, offset: Offset(0, 12), spreadRadius: -12)],
             ),
             child: Row(
@@ -1188,9 +1287,8 @@ class _LinkCard extends StatelessWidget {
     final p = context.p;
     final k = n.root ? sentColor(s.sent) : n.color;
     final lie = !n.root && n.top == Mark.lie;
-    final bg = n.root
-        ? (p.dark ? const Color(0xF20A1A28) : const Color(0xF2FFFFFF))
-        : Color.alphaBlend(k.withValues(alpha: 0.14), p.dark ? const Color(0xFF0E1F2C) : onFillLight);
+    // v4: plain cards, no coloured bars or borders, so the headlines carry the screen.
+    final bg = p.dark ? const Color(0xF2132640) : const Color(0xF7FFFFFF);
     final glow = focus || flash;
     final card = Container(
       width: n.root ? 140 : cardW,
@@ -1198,12 +1296,10 @@ class _LinkCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(12),
-        border: n.root ? Border.all(color: k.withValues(alpha: 0.55), width: 1.5) : Border(top: BorderSide(color: k, width: 4)),
         boxShadow: [
-          if (glow) BoxShadow(color: k, spreadRadius: 2.5),
-          if (glow) BoxShadow(color: k.withValues(alpha: 0.6), blurRadius: 24, spreadRadius: 4),
-          // the busiest claims glow
-          if (hot && !glow) const BoxShadow(color: Color(0xCCFFC23D), blurRadius: 22, spreadRadius: 3),
+          if (glow) BoxShadow(color: p.dark ? offWhite : navy, spreadRadius: 2),
+          // the busiest claims glow light blue
+          if (hot && !glow) const BoxShadow(color: Color(0xCCA8DADC), blurRadius: 22, spreadRadius: 3),
           const BoxShadow(color: Color(0xA6000000), blurRadius: 26, offset: Offset(0, 12), spreadRadius: -12),
         ],
       ),
@@ -1226,6 +1322,22 @@ class _LinkCard extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             card,
+            // v4: the platform it came from, top left
+            if (!n.root)
+              Positioned(
+                left: -8,
+                top: -8,
+                child: Container(
+                  width: 24,
+                  height: 24,
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    boxShadow: [BoxShadow(color: Color(0x40000000), blurRadius: 6, offset: Offset(0, 2))],
+                  ),
+                  child: Center(child: PlatIcon(n.kind, s: 16)),
+                ),
+              ),
             if (hot)
               Positioned(
                 right: -6,
@@ -1233,8 +1345,29 @@ class _LinkCard extends StatelessWidget {
                 child: Container(
                   width: 20,
                   height: 20,
-                  decoration: const BoxDecoration(color: Color(0xFFFFC23D), shape: BoxShape.circle),
-                  child: Center(child: Icn(Ic.flame, s: 12, w: 2.2, color: const Color(0xFF3A2500))),
+                  decoration: const BoxDecoration(color: neg, shape: BoxShape.circle),
+                  child: Center(child: Icn(Ic.flame, s: 12, w: 2.2, color: onFillLight)),
+                ),
+              ),
+            // v4: a badge counts the claim's own claims
+            if (!n.root && n.kids.isNotEmpty)
+              Positioned(
+                right: -8,
+                bottom: -9,
+                child: Container(
+                  height: 20,
+                  padding: const EdgeInsets.symmetric(horizontal: 7),
+                  decoration: BoxDecoration(
+                    color: Side.support.tone.deep, // teal, dark enough for white text
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                  child: Center(
+                    child: Text(
+                      '${n.kids.length} claim${n.kids.length == 1 ? '' : 's'}',
+                      style: body(Fs.meta, w: FontWeight.w800, c: Colors.white, h: 1),
+                    ),
+                  ),
                 ),
               ),
           ],
@@ -1348,7 +1481,7 @@ class _HistTag extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.fromLTRB(5, 3, 7, 3),
           decoration: BoxDecoration(
-            color: p.dark ? const Color(0xF00A1A28) : const Color(0xF5FFFFFF),
+            color: p.dark ? const Color(0xF0132640) : const Color(0xF5FFFFFF),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: on ? color : color.withValues(alpha: 0.5), width: on ? 2 : 1.2),
             boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 14, offset: Offset(0, 6), spreadRadius: -6)],
@@ -1384,7 +1517,7 @@ class _HatchImage extends ImageProvider<_HatchImage> {
     final rec = PictureRecorder();
     final c = Canvas(rec);
     final paint = Paint()
-      ..color = const Color(0x21E8553A)
+      ..color = const Color(0x21E63946)
       ..strokeWidth = 6;
     for (var i = -12.0; i < 24; i += 12) {
       c.drawLine(Offset(i, 12), Offset(i + 12, 0), paint);
@@ -1440,7 +1573,7 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = voices ? const Color(0xFF0E1B26) : side!.tone.deep;
+    final bg = voices ? const Color(0xFF1D3557) : side!.tone.deep;
     final against = side == Side.against;
     final chip = Container(
       height: 24,
@@ -1504,7 +1637,7 @@ class _EmptyLink extends StatelessWidget {
             width: cardW,
             constraints: const BoxConstraints(minHeight: 58),
             padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: p.dark ? const Color(0xCC0A1A28) : const Color(0xCCFFFFFF), borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: p.dark ? const Color(0xCC132640) : const Color(0xCCFFFFFF), borderRadius: BorderRadius.circular(12)),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -1551,7 +1684,7 @@ class _Pager extends StatelessWidget {
       height: 30,
       padding: const EdgeInsets.symmetric(horizontal: 2),
       decoration: BoxDecoration(
-        color: p.dark ? const Color(0xF20A1A28) : const Color(0xF7FFFFFF),
+        color: p.dark ? const Color(0xF2132640) : const Color(0xF7FFFFFF),
         borderRadius: BorderRadius.circular(15),
         boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 18, offset: Offset(0, 8), spreadRadius: -8)],
       ),
