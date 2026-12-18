@@ -165,7 +165,7 @@ class SidesLine extends StatelessWidget {
   }
 }
 
-const _partCol = [Color(0xFF0B6477), Color(0xFFE2AE2A), Color(0xFF8C6CE0), Color(0xFFB4C3CA)];
+const _partCol = [Color(0xFF0F8B8D), Color(0xFF6F8FB8), Color(0xFFA8DADC), Color(0xFF8D99A6)];
 
 /// Where the people on a headline are from, to expose campaigns and foreign influence.
 class WhoJoined extends StatelessWidget {

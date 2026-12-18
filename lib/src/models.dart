@@ -186,11 +186,11 @@ double _clamp(double v) => v.clamp(-1.0, 1.0);
 
 /* ---------------- mood colours and formatting ---------------- */
 
-/// Tense red → mixed amber → hopeful green.
+/// Tense red → mixed light blue → hopeful teal.
 Color sentColor(double s) {
-  const neg = [232, 85, 58];
-  const mid = [226, 174, 42];
-  const pos = [31, 191, 143];
+  const neg = [230, 57, 70];
+  const mid = [168, 218, 220];
+  const pos = [15, 139, 141];
   final b = s < 0 ? neg : pos;
   final k = math.min(1.0, s.abs() * 1.4);
   int ch(int i) => (mid[i] + (b[i] - mid[i]) * k).round();

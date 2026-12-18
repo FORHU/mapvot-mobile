@@ -33,16 +33,17 @@ class Tone {
 
 /* ---------------- emotions ---------------- */
 
-const _neutralTone = Tone(Color(0xFF8C969E), Color(0xFF626B72), Color(0xFF8C969E));
+const _neutralTone = Tone(Color(0xFF8C969E), Color(0xFF68727C), Color(0xFF9AA3AA));
 
 /// The six feelings a voice can carry, in display order.
+/// v4 keeps to five colours (navy, teal, red, off-white, light blue) and shades of them.
 const emotionTones = <String, Tone>{
-  'Angry': Tone(Color(0xFFE8553A), Color(0xFFBF3A22), Color(0xFFEF5C40)),
-  'Sad': Tone(Color(0xFF4A78D4), Color(0xFF3F68BB), Color(0xFF5B8BE8)),
-  'Frustrated': Tone(Color(0xFFD6336C), Color(0xFFC32E62), Color(0xFFF35083)),
-  'Overwhelmed': Tone(Color(0xFF8B5CF6), Color(0xFF794DD9), Color(0xFF9975FC)),
-  'Hopeful': Tone(Color(0xFF1FA97C), Color(0xFF007A57), Color(0xFF1FA97C)),
-  'Happy': Tone(Color(0xFFE2AE2A), Color(0xFF876505), Color(0xFFE2AE2A)),
+  'Angry': Tone(Color(0xFFE63946), Color(0xFFCE3542), Color(0xFFEF828A)),
+  'Sad': Tone(Color(0xFF6F8FB8), Color(0xFF577194), Color(0xFF8AA4C5)),
+  'Frustrated': Tone(Color(0xFFF4A3A9), Color(0xFF8D646E), Color(0xFFF4A3A9)),
+  'Overwhelmed': Tone(Color(0xFFA8DADC), Color(0xFF57757E), Color(0xFFA8DADC)),
+  'Hopeful': Tone(Color(0xFF2A9D9F), Color(0xFF227B80), Color(0xFF52B0B1)),
+  'Happy': Tone(Color(0xFFF1FAEE), Color(0xFF667074), Color(0xFFF1FAEE)),
 };
 
 /// Graphic colour of each feeling.
@@ -75,15 +76,16 @@ Map<Mark, int> savedMarks(Map<String, dynamic> json) => {for (final mark in Mark
 Map<String, int> savedFeelings(Map<String, dynamic> json) => {for (final e in emotions.keys) e: (json[e] as num? ?? 0).toInt()};
 
 enum Mark {
-  trust('Trust', 'Trust', Tone(Color(0xFF3E8EF7), Color(0xFF1E68C4), Color(0xFF3E8EF7))),
-  accurate('Accurate', 'Accurate', Tone(Color(0xFF1FA97C), Color(0xFF007A57), Color(0xFF1FA97C))),
-  rec('Recommended', 'Recomm.', Tone(Color(0xFF8B6CF0), Color(0xFF7255CB), Color(0xFF9476FA))),
-  misinfo('Misinformed', 'Misinf.', Tone(Color(0xFFC99A10), Color(0xFF866507), Color(0xFFC99A10))),
-  bias('Bias', 'Bias', Tone(Color(0xFFE9792F), Color(0xFFAC5005), Color(0xFFE9792F))),
-  lie('Lie', 'Lie', Tone(Color(0xFFE8553A), Color(0xFFBF3A22), Color(0xFFEF5C40))),
+  // v4: the three that hold up are teal shades, the three that fall are red shades.
+  trust('Trust', 'Trust', Tone(Color(0xFF0F8B8D), Color(0xFF0E7D80), Color(0xFF59AFB0))),
+  accurate('Accurate', 'Accurate', Tone(Color(0xFF2A9D9F), Color(0xFF227B80), Color(0xFF52B0B1))),
+  rec('Recommended', 'Recomm.', Tone(Color(0xFF5BB5B6), Color(0xFF3D7980), Color(0xFF5BB5B6))),
+  misinfo('Misinformed', 'Misinf.', Tone(Color(0xFFF07A83), Color(0xFFA65964), Color(0xFFF18189))),
+  bias('Bias', 'Bias', Tone(Color(0xFFEB5A65), Color(0xFFBA4B56), Color(0xFFF0828A))),
+  lie('Lie', 'Lie', Tone(Color(0xFFE63946), Color(0xFFCE3542), Color(0xFFEF828A))),
 
   /// Off-topic: the claim sinks below the others instead of being deleted.
-  unrel('Not related', 'Not rel.', _neutralTone);
+  unrel('Not related', 'Not rel.', Tone(Color(0xFF8D99A6), Color(0xFF66717F), Color(0xFF98A3AF)));
 
   const Mark(this.word, this.short, this.tone);
   final String word;
@@ -109,14 +111,14 @@ enum Mark {
 const noVoteTone = _neutralTone;
 const noVoteColor = Color(0xFF8C969E);
 
-/// v3.1 verdict colours: teal for Λ holds up, slate for V falls.
+/// Verdict colours: teal for Λ holds up, red for V falls (v4's five-colour palette).
 /// Both are dark enough to carry [onFillLight] in either theme.
-const holdsUpColor = Color(0xFF0B6477);
-const fallsColor = Color(0xFF5A6B78);
+const holdsUpColor = Color(0xFF0E7D80);
+const fallsColor = Color(0xFFCE3542);
 
 enum Side {
-  against('Against', Tone(Color(0xFFEE4B33), Color(0xFFC6311C), Color(0xFFF7543B))),
-  support('Support', Tone(Color(0xFF2F7FF0), Color(0xFF1E67CC), Color(0xFF3B8AFC)));
+  against('Against', Tone(Color(0xFFE63946), Color(0xFFCE3542), Color(0xFFEF828A))),
+  support('Support', Tone(Color(0xFF0F8B8D), Color(0xFF0E7D80), Color(0xFF59AFB0)));
 
   const Side(this.word, this.tone);
   final String word;
