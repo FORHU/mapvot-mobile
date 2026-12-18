@@ -48,8 +48,8 @@ abstract class GlobeHandle {
   /// Moves the camera to frame what the app is showing now.
   void frame();
 
-  /// Zooms in on a spot (a group of countries).
-  void zoomIn(double lat, double lng);
+  /// Zooms in on a spot (a group of countries), by [by] zoom levels if given.
+  void zoomIn(double lat, double lng, [double? by]);
 }
 
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
@@ -186,7 +186,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// The claim whose card is open on the map.
   String? lsel;
-  ClaimTab otab = ClaimTab.vote;
+
+  /// The open claim's expanded panel; v4 claims open folded (null) until a tab is tapped.
+  ClaimTab? otab;
 
   /// The open claim's card folded down to a pill.
   bool lmin = false;
@@ -703,9 +705,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  void zoomCluster(double lat, double lng) {
+  /// Zooms in on a numbered bubble, [by] levels: just enough to split it.
+  void zoomCluster(double lat, double lng, [double? by]) {
     _click(Sfx.tap);
-    globe?.zoomIn(lat, lng);
+    globe?.zoomIn(lat, lng, by);
   }
 
   /* ---- links ---- */
@@ -755,7 +758,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   void _resetCard() {
     lsel = null;
     lmin = false;
-    otab = ClaimTab.vote;
+    otab = null;
     attaching = false;
     recPick = false;
     recSt = null;
@@ -793,8 +796,20 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     goNode(p == null || p.root ? null : p.id);
   }
 
+  /// Expands a panel of the open claim; tapping the open one again folds it.
+  /// Back a level (v4's red back button and double-tap): one step up, and from the
+  /// headline itself back to its country.
+  void back() {
+    if (!open) return;
+    if (recPick || attaching || lsel != null || hopen || nsel != null) {
+      up();
+    } else {
+      toList();
+    }
+  }
+
   void setOtab(ClaimTab t) {
-    otab = t;
+    otab = otab == t ? null : t;
     stopPlayback();
     notifyListeners();
   }

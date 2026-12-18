@@ -1,16 +1,21 @@
-// Design tokens from the Mapvot phone prototype (same values as mapvot-web's mapvot.css).
+// Design tokens from the MapVot v4 phone prototype: five colours only, navy #1D3557,
+// teal #0F8B8D, red #E63946, off-white #F1FAEE and light blue #A8DADC, plus their shades.
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-const neg = Color(0xFFE8553A);
-const mid = Color(0xFFE2AE2A);
-const pos = Color(0xFF2FBF8F);
-const refute = Color(0xFFF04B4B);
-const modify = Color(0xFFE2AE2A);
-const support = Color(0xFF3E8EF7);
-const teal = Color(0xFF14919B);
-const accGrad = [Color(0xFF0B6477), Color(0xFF0AD1C8)];
+const navy = Color(0xFF1D3557);
+const ink = Color(0xFF132640);
+const offWhite = Color(0xFFF1FAEE);
+const lightBlue = Color(0xFFA8DADC);
+const neg = Color(0xFFE63946);
+const mid = Color(0xFFA8DADC);
+const pos = Color(0xFF0F8B8D);
+const refute = Color(0xFFE63946);
+const modify = Color(0xFFA8DADC);
+const support = Color(0xFF0F8B8D);
+const teal = Color(0xFF0F8B8D);
+const accGrad = [Color(0xFF1D3557), Color(0xFF0F8B8D)];
 
 class Pal extends ThemeExtension<Pal> {
   const Pal({
@@ -56,66 +61,66 @@ class Pal extends ThemeExtension<Pal> {
     bg: LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
-      colors: [Color(0xFFF5F8F9), Color(0xFFE9EFF1), Color(0xFFDCE5E8)],
-      stops: [0, 0.45, 1],
+      colors: [Color(0xFFF1FAEE), Color(0xFFE4F1EF), Color(0xFFD6E8E9)],
+      stops: [0, 0.5, 1],
     ),
-    bgSolid: Color(0xFFEEF3F5),
-    fg: Color(0xFF0E1B26),
-    muted: Color(0xFF536772),
-    glass: Color(0xEDF6F9FA),
+    bgSolid: Color(0xFFEAF5F0),
+    fg: Color(0xFF1D3557),
+    muted: Color(0xFF5B6B82),
+    glass: Color(0xEBFFFFFF),
     glassLine: Color(0xF2FFFFFF),
-    surface: Color(0xFFF6F9FA),
-    soft: Color(0x0D0E1B26),
-    soft2: Color(0x1A0E1B26),
-    line: Color(0x170E1B26),
-    acc: Color(0xFF0B6477),
-    onAcc: Color(0xFFF7FBFB),
-    active: Color(0xFFFBFDFD),
-    activeFg: Color(0xFF0B6477),
+    surface: Color(0xFFF7FBF6),
+    soft: Color(0x0D1D3557),
+    soft2: Color(0x1A1D3557),
+    line: Color(0x171D3557),
+    acc: Color(0xFF1D3557),
+    onAcc: Color(0xFFFFFFFF),
+    active: Color(0xFFFFFFFF),
+    activeFg: Color(0xFF1D3557),
     ring: Color(0xE6FFFFFF),
-    chipOn: Color(0xFF0E1B26),
-    chipOnFg: Color(0xFFF7FBFB),
-    warnBg: Color(0x21E2AE2A),
-    warnLine: Color(0x80E2AE2A),
-    warnFg: Color(0xFF6B4A00),
-    fade: Color(0xEBF5F8F9),
-    fadeSolid: Color(0xFFF2F6F7),
-    veil: Color(0x80F0F5F7),
-    shadow: [BoxShadow(color: Color(0x590E2838), blurRadius: 30, offset: Offset(0, 12), spreadRadius: -14)],
-    pillFg: Color(0xFF0B6477),
-    shockFg: Color(0xFFC2361C),
-    matureFg: Color(0xFF0B6477),
+    chipOn: Color(0xFF1D3557),
+    chipOnFg: Color(0xFFF1FAEE),
+    warnBg: Color(0x33A8DADC),
+    warnLine: Color(0x99A8DADC),
+    warnFg: Color(0xFF1D3557),
+    fade: Color(0xEBF1FAEE),
+    fadeSolid: Color(0xFFF1FAEE),
+    veil: Color(0x80EAF5F0),
+    shadow: [BoxShadow(color: Color(0x661D3557), blurRadius: 30, offset: Offset(0, 12), spreadRadius: -14)],
+    pillFg: Color(0xFF0E7D80),
+    shockFg: Color(0xFFCE3542),
+    matureFg: Color(0xFF0E7D80),
   );
 
   static const darkPal = Pal(
     dark: true,
-    bg: RadialGradient(center: Alignment(0, 0.1), radius: 1.1, colors: [Color(0xFF0B2233), Color(0xFF040B12)], stops: [0, 0.7]),
-    bgSolid: Color(0xFF06121C),
-    fg: Color(0xFFE9F5F2),
-    muted: Color(0xFF9DBDC1),
-    glass: Color(0xED091622),
-    glassLine: Color(0x21E9F5F2),
-    surface: Color(0xFF091622),
-    soft: Color(0x0FE9F5F2),
-    soft2: Color(0x1FE9F5F2),
-    line: Color(0x299DBDC1),
-    acc: Color(0xFF80ED99),
-    onAcc: Color(0xFF0A2A1E),
-    active: Color(0x29E9F5F2),
-    activeFg: Color(0xFFE9F5F2),
-    ring: Color(0x99040B12),
-    chipOn: Color(0xFFE9F5F2),
-    chipOnFg: Color(0xFF06111B),
-    warnBg: Color(0x1AF5C85B),
-    warnLine: Color(0x59F5C85B),
-    warnFg: Color(0xFFF7DFA2),
-    fade: Color(0xDB040B12),
-    fadeSolid: Color(0xFF040B12),
-    veil: Color(0x8C040B12),
-    shadow: [BoxShadow(color: Color(0xB3000000), blurRadius: 30, offset: Offset(0, 12), spreadRadius: -12)],
-    pillFg: Color(0xFF7DEBE4),
-    shockFg: Color(0xFFFFB3A3),
-    matureFg: Color(0xFF7DEBE4),
+    bg: RadialGradient(center: Alignment(0, 0.1), radius: 1.1, colors: [Color(0xFF1D3557), Color(0xFF132640)], stops: [0, 0.7]),
+    bgSolid: Color(0xFF132640),
+    fg: Color(0xFFF1FAEE),
+    muted: Color(0xFFA8BFD0),
+    glass: Color(0xED132640),
+    glassLine: Color(0x21F1FAEE),
+    surface: Color(0xFF162C4A),
+    soft: Color(0x0FF1FAEE),
+    soft2: Color(0x1FF1FAEE),
+    line: Color(0x29A8BFD0),
+    acc: Color(0xFFA8DADC),
+    onAcc: Color(0xFF132640),
+    active: Color(0x29F1FAEE),
+    activeFg: Color(0xFFF1FAEE),
+    ring: Color(0x99132640),
+    chipOn: Color(0xFFF1FAEE),
+    chipOnFg: Color(0xFF132640),
+    warnBg: Color(0x1FA8DADC),
+    warnLine: Color(0x66A8DADC),
+    warnFg: Color(0xFFA8DADC),
+    fade: Color(0xDB132640),
+    fadeSolid: Color(0xFF132640),
+    veil: Color(0x8C132640),
+    shadow: [BoxShadow(color: Color(0xB30A1424), blurRadius: 30, offset: Offset(0, 12), spreadRadius: -12)],
+    pillFg: Color(0xFFA8DADC),
+    shockFg: Color(0xFFEF828A),
+    matureFg: Color(0xFFA8DADC),
   );
 
   @override

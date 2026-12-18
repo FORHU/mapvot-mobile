@@ -140,12 +140,12 @@ class _GlobeViewState extends State<GlobeView> implements GlobeHandle {
   }
 
   @override
-  void zoomIn(double lat, double lng) {
+  void zoomIn(double lat, double lng, [double? by]) {
     _interacted = true;
     _map?.flyTo(
       CameraOptions(
         center: Point(coordinates: Position(lng, lat)),
-        zoom: math.max(_zoom + 1.2, _baseZoom + 1.6),
+        zoom: by != null ? _zoom + by : math.max(_zoom + 1.2, _baseZoom + 1.6),
         padding: _pad,
       ),
       MapAnimationOptions(duration: 1000),
