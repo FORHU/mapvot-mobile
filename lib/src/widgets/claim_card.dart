@@ -462,12 +462,22 @@ class ClaimCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           _Tabs(n: n),
-          const SizedBox(height: 8),
-          switch (app.otab) {
-            ClaimTab.vote => _VoteTab(n: n),
-            ClaimTab.post => _PostTab(n: n, s: s, onOpen: _open),
-            ClaimTab.voices => _VoicesTab(n: n),
-          },
+          // v4: folded until a panel is tapped; tapping it again folds it.
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: app.otab == null
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: switch (app.otab!) {
+                      ClaimTab.vote => _VoteTab(n: n),
+                      ClaimTab.post => _PostTab(n: n, s: s, onOpen: _open),
+                      ClaimTab.voices => _VoicesTab(n: n),
+                    },
+                  ),
+          ),
           const SizedBox(height: 8),
           _Foot(n: n),
         ],
@@ -516,6 +526,15 @@ class ClaimCard extends StatelessWidget {
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
           style: body(Fs.body, w: FontWeight.w800, h: 1.28),
+        ),
+        // its top mark, always visible while the panels are folded
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            AvTally(n),
+            const SizedBox(width: 4),
+            Flexible(child: StatusChip(n, small: true)),
+          ],
         ),
         const SizedBox(height: 8),
         content,
@@ -581,7 +600,7 @@ class _Tabs extends StatelessWidget {
     final app = AppScope.of(context);
     final p = context.p;
     final live = app.clipsOn(n).where((c) => c.state == ClipState.live).length;
-    final tabs = [(ClaimTab.vote, 'Vote · ${n.total}'), (ClaimTab.post, n.kind.video ? 'About' : 'Full post'), (ClaimTab.voices, 'Voices · $live')];
+    final tabs = [(ClaimTab.vote, 'Vote · ${n.total}'), (ClaimTab.post, 'About'), (ClaimTab.voices, 'Voices · $live')];
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(color: p.soft, borderRadius: BorderRadius.circular(18)),

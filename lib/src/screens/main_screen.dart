@@ -266,7 +266,7 @@ class Logo extends StatelessWidget {
           SvgPicture.asset(
             'assets/brand/mapvot-mark.svg',
             height: size * 1.15,
-            colorFilter: dark ? const ColorFilter.mode(Color(0xFFF2F6F7), BlendMode.srcIn) : null,
+            colorFilter: dark ? const ColorFilter.mode(offWhite, BlendMode.srcIn) : null,
           ),
           SizedBox(width: size * 0.3),
           Text.rich(
@@ -890,6 +890,24 @@ class _LensBar extends StatelessWidget {
       padding: const EdgeInsets.all(4),
       child: Row(
         children: [
+          // v4: the red back button sits next to Mind map / History.
+          if (app.open) ...[
+            Semantics(
+              button: true,
+              label: 'Back a level',
+              child: GestureDetector(
+                key: const ValueKey('lens-back'),
+                onTap: app.back,
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: const BoxDecoration(color: neg, shape: BoxShape.circle),
+                  child: Center(child: Icn(Ic.back, s: 17, w: 2.6, color: onFillLight)),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
           for (final (l, t, ic) in [(Lens.map, 'Mind map', Ic.branch), (Lens.history, 'History', Ic.pulse)])
             Expanded(
               child: Semantics(

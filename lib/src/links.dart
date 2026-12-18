@@ -368,7 +368,7 @@ SideCount sideCount(LinkNode root) {
   return SideCount(f, a);
 }
 
-/// One page of a claim's claims on one side: 3 at a time, the reader's own first, then
+/// One page of a claim's claims on one side: 2 at a time, the reader's own first, then
 /// most-voted; reported and off-topic claims sink to the end.
 class SidePage {
   SidePage(this.all, this.items, this.page, this.pages);
@@ -377,7 +377,7 @@ class SidePage {
   final int page, pages;
 }
 
-const perSide = 3;
+const perSide = 2;
 
 int pagesOf(LinkNode f) {
   final a = f.kids.where((k) => k.side == Side.against).length;
